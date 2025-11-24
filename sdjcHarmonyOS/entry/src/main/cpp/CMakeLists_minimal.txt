@@ -1,0 +1,15 @@
+# Minimal CMakeLists.txt for Testing
+cmake_minimum_required(VERSION 3.4.1)
+project(mindspore_native)
+
+set(CMAKE_CXX_STANDARD 17)
+
+# Only include the minimal test file
+add_library(mindspore_native SHARED
+    napi_test_minimal.cpp
+)
+
+# Link only essential libraries
+target_link_libraries(mindspore_native
+    ace_napi.z
+)

@@ -1,0 +1,52 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "稻香 - 智能水稻病虫害检测防治应用"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "稻香应用主入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "稻香"
+    },
+    {
+      "name": "permission_reason_camera",
+      "value": "需要使用相机拍摄水稻图片进行病虫害检测"
+    },
+    {
+      "name": "permission_reason_read_media",
+      "value": "需要访问相册选择水稻图片进行病虫害检测"
+    },
+    {
+      "name": "permission_reason_write_media",
+      "value": "需要保存检测结果和处理后的图片"
+    },
+    {
+      "name": "permission_reason_internet",
+      "value": "需要网络连接进行病虫害检测和获取防治方案"
+    },
+    {
+      "name": "permission_reason_imagevideo",
+      "value": "需要访问系统相册图片进行病虫害检测"
+    },
+    {
+      "name": "permission_reason_file_access",
+      "value": "需要访问用户文件管理器中的图片进行检测分析"
+    },
+    {
+      "name": "permission_reason_publish_reminder",
+      "value": "用于发布农事活动定时提醒通知"
+    },
+    {
+      "name": "permission_reason_notification_controller",
+      "value": "用于发送农事活动提醒通知"
+    },
+    {
+      "name": "permission_reason_background_running",
+      "value": "用于后台检查农事活动提醒"
+    }
+  ]
+}

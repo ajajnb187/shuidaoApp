@@ -1,0 +1,207 @@
+
+server:
+  port: 8084
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: aidemo1  # 应用名称，用于标识该应用
+  
+  # Jackson JSON 配置
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+    date-format: yyyy-MM-dd'T'HH:mm:ss
+    time-zone: Asia/Shanghai
+  profiles:
+    active: local      # 激活本地开发环境配置
+  ai:
+
+
+
+    mcp:
+      client:
+        # SSE模式配置 - 通过HTTP/SSE方式连接MCP服务
+        sse:
+          connections:
+            server1: # MCP服务实例名称
+              url: http://localhost:8085  # MCP服务地址，与mcp的端口一致
+
+    # 阿里云百炼配置
+    dashscope:
+      api-key: sk-97d018d47fe6441a9a16d8c0989d9aee
+      chat:
+        options:
+          model: qwen-plus
+          temperature: 0.7
+      embedding:
+        options:
+          # 🎯 使用最新的 text-embedding-v4 模型（基于 Qwen3-Embedding）
+          # 性能提升：支持100+语言，8192 tokens，支持稀疏向量
+          # 高级功能：text_type（区分查询/文档）、instruct（任务指令）
+          model: text-embedding-v4
+          dimensions: 1024  # 自定义维度，保持与pgvector配置一致
+    
+    # RAG向量存储配置
+    vectorstore:
+      pgvector:
+        table-name: ai_knowledge_vectors  # 向量存储表名
+        dimensions: 1024                  # 嵌入向量维度
+        initialize-schema: true           # 自动创建表结构
+        distance-type: COSINE_DISTANCE    # 距离计算方式
+
+
+
+  # MinIO 对象存储配置
+  minio:
+    endpoint: http://localhost:9000      # MinIO服务地址
+    access-key: minioadmin               # 访问密钥
+    secret-key: minioadmin               # 密钥
+    bucket-name: rag-documents           # RAG文档存储桶名称
+    detection-bucket: rice-disease-images  # 病虫害图片存储桶名称
+    
+  # Knife4j API文档配置
+  knife4j:
+    enable: true  # 启用Knife4j
+    setting:
+      language: zh_cn  # 中文界面
+
+  # 2. Redis 配置（用于缓存搜索建议）
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+      timeout: 3000ms
+      connect-timeout: 3000ms
+      # password:  # Redis没有密码，注释掉
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+          max-wait: 3000ms
+        shutdown-timeout: 100ms
+
+
+  # 3. MySQL 配置（主数据源 - 用户、社区、检测等业务数据）
+  datasource:
+    # MySQL主数据源配置
+    mysql:
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      url: jdbc:mysql://localhost:3306/aidemo1?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      username: root
+      password: 123456
+      type: com.alibaba.druid.pool.DruidDataSource
+      initial-size: 5
+      min-idle: 5
+      max-active: 20
+      max-wait: 60000
+      time-between-eviction-runs-millis: 60000
+      min-evictable-idle-time-millis: 300000
+      validation-query: SELECT 1
+      test-while-idle: true
+      test-on-borrow: false
+      test-on-return: false
+    
+    # PostgreSQL数据源配置（会话存储和向量数据库）
+    postgres:
+      driver-class-name: org.postgresql.Driver
+      url: jdbc:postgresql://localhost:15432/pg
+      username: postgres
+      password: 123456
+      type: com.alibaba.druid.pool.DruidDataSource
+      initial-size: 3
+      min-idle: 3
+      max-active: 10
+      max-wait: 60000
+      validation-query: SELECT 1
+      test-while-idle: true
+      test-on-borrow: false
+      test-on-return: false
+    
+    # Druid监控配置（共享）
+    druid:
+      # 初始连接数
+      initial-size: 5
+      # 最小连接池数量
+      min-idle: 5
+      # 最大连接池数量
+      max-active: 20
+      # 配置获取连接等待超时的时间
+      max-wait: 60000
+      # 配置间隔多久才进行一次检测，检测需要关闭的空闲连接，单位是毫秒
+      time-between-eviction-runs-millis: 60000
+      # 配置一个连接在池中最小生存的时间，单位是毫秒
+      min-evictable-idle-time-millis: 300000
+      # 配置检测连接是否有效
+      validation-query: SELECT 1
+      test-while-idle: true
+      test-on-borrow: false
+      test-on-return: false
+      # 打开PSCache，并且指定每个连接上PSCache的大小
+      pool-prepared-statements: true
+      max-pool-prepared-statement-per-connection-size: 20
+      # 配置监控统计拦截的filters，去掉后监控界面sql无法统计，'wall'用于防火墙
+      filters: stat,wall
+      # 通过connectProperties属性来打开mergeSql功能；慢SQL记录
+      connect-properties: druid.stat.mergeSql=true;druid.stat.slowSqlMillis=5000
+      # 配置DruidStatFilter
+      web-stat-filter:
+        enabled: true
+        url-pattern: "/*"
+        exclusions: "*.js,*.gif,*.jpg,*.bmp,*.png,*.css,*.ico,/druid/*"
+      # 配置DruidStatViewServlet
+      stat-view-servlet:
+        enabled: true
+        url-pattern: "/druid/*"
+        # IP白名单(没有配置或者为空，则允许所有访问)
+        allow: 127.0.0.1,192.168.1.0/24
+        # IP黑名单 (存在共同时，deny优先于allow)
+        deny: 192.168.1.73
+        #  禁用HTML页面上的"Reset All"功能
+        reset-enable: false
+        # 登录名
+        login-username: admin
+        # 登录密码
+        login-password: 123456
+
+# 4. MyBatis-Plus 配置（可选，用于简化 MySQL 查询）
+mybatis-plus:
+  mapper-locations: classpath:mapper/**/*.xml  # Mapper 接口的 XML 路径
+  type-aliases-package: org.example.ai.entity  # 实体类包路径
+  configuration:
+    map-underscore-to-camel-case: true  # 下划线转驼峰（适配 MySQL 字段名）
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl  # 输出SQL日志到控制台
+
+# 5. SaToken 配置
+sa-token:
+  # token名称 (同时也是cookie名称和header名称)
+  token-name: Authorization
+  # token有效期，单位秒，-1代表永不过期
+  timeout: 2592000  # 30天
+  # token临时有效期 (指定时间内无操作就视为token过期)，单位秒
+  activity-timeout: 86400  # 24小时
+  # 是否允许同一账号并发登录 (为true时允许一起登录, 为false时新登录挤掉旧登录)
+  is-concurrent: true
+  # 在多人登录同一账号时，是否共用一个token (为true时所有登录共用一个token, 为false时每次登录新建一个token)
+  is-share: false
+  # token风格
+  token-style: uuid
+  # 是否输出操作日志
+  is-log: false
+  # 是否从cookie中读取token
+  is-read-cookie: false
+  # 是否从header中读取token
+  is-read-header: true
+  # token前缀（与标准API保持一致，不使用Bearer前缀）
+  token-prefix:
+  # JWT秘钥
+  jwt-secret-key: abcdefghijklmnopqrstuvwxyz1234567890
+
+

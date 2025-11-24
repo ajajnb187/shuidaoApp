@@ -1,0 +1,50 @@
+{
+  "model_name": "rice_disease_detection",
+  "model_version": "1.0.0",
+  "model_type": "YOLOv8",
+  "input_format": "RGB",
+  "input_shape": [1, 3, 640, 640],
+  "output_format": "FLOAT32",
+  "class_names": [
+    "leaf_spot_disease",
+    "brown_spot",
+    "tungro", 
+    "bacterial_blight"
+  ],
+  "preprocessing": {
+    "resize": [640, 640],
+    "normalize": {
+      "mean": [0, 0, 0],
+      "std": [255, 255, 255]
+    },
+    "format": "RGB"
+  },
+  "postprocessing": {
+    "confidence_threshold": 0.25,
+    "nms_threshold": 0.45,
+    "max_detections": 300,
+    "num_classes": 4
+  },
+  "class_info": {
+    "leaf_spot_disease": {
+      "chinese_name": "叶斑病",
+      "severity": "medium",
+      "color": "#FF9800"
+    },
+    "brown_spot": {
+      "chinese_name": "褐斑病", 
+      "severity": "medium",
+      "color": "#FF9800"
+    },
+    "tungro": {
+      "chinese_name": "东格鲁病",
+      "severity": "high",
+      "color": "#FF5722"
+    },
+    "bacterial_blight": {
+      "chinese_name": "细菌性枯萎病",
+      "severity": "high",
+      "color": "#FF5722"
+    }
+  }
+}

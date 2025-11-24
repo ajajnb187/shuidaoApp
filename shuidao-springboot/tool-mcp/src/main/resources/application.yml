@@ -1,0 +1,25 @@
+
+spring:
+  application:
+    name: tool-mcp
+
+  profiles:
+    active: sse
+
+  # 数据库配置（使用和主项目相同的数据库）
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/aidemo1?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
+    username: root
+    password: 123456
+
+# MyBatis-Plus配置
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    map-underscore-to-camel-case: true
+  mapper-locations: classpath:mapper/*.xml
+  type-aliases-package: org.example.toolmcp.entity
+
+server:
+  port: 8085

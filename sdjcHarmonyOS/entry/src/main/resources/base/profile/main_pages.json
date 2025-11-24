@@ -1,0 +1,15 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/auth/Login",
+    "pages/auth/Register",
+    "pages/MainTabs",
+    "pages/profile/EditProfile",
+    "pages/profile/ChangePassword",
+    "pages/profile/MyFavorites",
+    "pages/profile/DetectionHistory",
+    "pages/profile/DetectionDetail",
+    "pages/profile/Settings",
+    "pages/profile/About"
+  ]
+}

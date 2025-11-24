@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- 背景圆形 -->
+  <circle cx="128" cy="128" r="120" fill="#4CAF50" stroke="#2E7D32" stroke-width="4"/>
+  
+  <!-- 稻穗主干 -->
+  <line x1="128" y1="180" x2="128" y2="80" stroke="#8BC34A" stroke-width="6" stroke-linecap="round"/>
+  
+  <!-- 稻粒 - 左侧 -->
+  <ellipse cx="115" cy="90" rx="8" ry="12" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  <ellipse cx="110" cy="105" rx="9" ry="14" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  <ellipse cx="108" cy="120" rx="10" ry="15" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  <ellipse cx="110" cy="135" rx="9" ry="14" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  <ellipse cx="115" cy="150" rx="8" ry="12" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  
+  <!-- 稻粒 - 右侧 -->
+  <ellipse cx="141" cy="90" rx="8" ry="12" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  <ellipse cx="146" cy="105" rx="9" ry="14" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  <ellipse cx="148" cy="120" rx="10" ry="15" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  <ellipse cx="146" cy="135" rx="9" ry="14" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  <ellipse cx="141" cy="150" rx="8" ry="12" fill="#FFB74D" stroke="#FF8F00" stroke-width="1"/>
+  
+  <!-- 稻粒连接线 -->
+  <line x1="120" y1="95" x2="115" y2="90" stroke="#8BC34A" stroke-width="2"/>
+  <line x1="120" y1="110" x2="110" y2="105" stroke="#8BC34A" stroke-width="2"/>
+  <line x1="118" y1="125" x2="108" y2="120" stroke="#8BC34A" stroke-width="2"/>
+  <line x1="120" y1="140" x2="110" y2="135" stroke="#8BC34A" stroke-width="2"/>
+  <line x1="122" y1="155" x2="115" y2="150" stroke="#8BC34A" stroke-width="2"/>
+  
+  <line x1="136" y1="95" x2="141" y2="90" stroke="#8BC34A" stroke-width="2"/>
+  <line x1="136" y1="110" x2="146" y2="105" stroke="#8BC34A" stroke-width="2"/>
+  <line x1="138" y1="125" x2="148" y2="120" stroke="#8BC34A" stroke-width="2"/>
+  <line x1="136" y1="140" x2="146" y2="135" stroke="#8BC34A" stroke-width="2"/>
+  <line x1="134" y1="155" x2="141" y2="150" stroke="#8BC34A" stroke-width="2"/>
+  
+  <!-- 叶子 -->
+  <path d="M 128 160 Q 150 170 155 185 Q 150 195 128 180" fill="#66BB6A" stroke="#388E3C" stroke-width="1"/>
+  <path d="M 128 160 Q 106 170 101 185 Q 106 195 128 180" fill="#66BB6A" stroke="#388E3C" stroke-width="1"/>
+  
+  <!-- 放大镜（检测工具象征） -->
+  <circle cx="180" cy="80" r="18" fill="none" stroke="#FFF" stroke-width="3"/>
+  <circle cx="180" cy="80" r="12" fill="none" stroke="#FFF" stroke-width="2"/>
+  <line x1="194" y1="94" x2="205" y2="105" stroke="#FFF" stroke-width="3" stroke-linecap="round"/>
+  
+  <!-- 应用名称背景 -->
+  <rect x="64" y="200" width="128" height="32" rx="16" fill="rgba(255,255,255,0.9)" stroke="#2E7D32" stroke-width="1"/>
+  
+  <!-- 应用名称 -->
+  <text x="128" y="220" text-anchor="middle" font-family="SimSun, serif" font-size="18" font-weight="bold" fill="#2E7D32">稻香</text>
+</svg>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
