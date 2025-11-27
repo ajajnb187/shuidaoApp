@@ -47,6 +47,18 @@
     {
       "name": "permission_reason_background_running",
       "value": "用于后台检查农事活动提醒"
+    },
+    {
+      "name": "permission_read_imagevideo_reason",
+      "value": "需要读取相册中的图片进行水稻病虫害检测分析"
+    },
+    {
+      "name": "permission_write_imagevideo_reason",
+      "value": "需要保存检测结果图片和处理后的图片到相册"
+    },
+    {
+      "name": "permission_camera_reason",
+      "value": "需要使用相机拍摄水稻图片进行实时病虫害检测"
     }
   ]
 }

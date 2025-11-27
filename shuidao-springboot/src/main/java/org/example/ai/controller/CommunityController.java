@@ -23,11 +23,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import cn.dev33.satoken.stp.StpUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -60,9 +60,10 @@ public class CommunityController {
             @Parameter(description = "每页数量", example = "20") @RequestParam(defaultValue = "20") /* @Min(1) */ int size,
             @Parameter(description = "帖子类型", example = "经验分享") @RequestParam(required = false) String type,
             @Parameter(description = "搜索关键字") @RequestParam(required = false) String keyword,
-            @Parameter(description = "排序方式", example = "latest") @RequestParam(defaultValue = "latest") String orderBy,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @Parameter(description = "排序方式", example = "latest") @RequestParam(defaultValue = "latest") String orderBy) {
         
+        // 🔥 从 SaToken 获取当前登录用户ID
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("分页查询帖子列表，用户ID: {}, 页码: {}, 大小: {}, 类型: {}, 关键词: {}, 排序: {}", 
                 userId, page, size, type, keyword, orderBy);
 
@@ -78,12 +79,15 @@ public class CommunityController {
     /**
      * 根据ID查询帖子详情
      */
-    @Operation(summary = "帖子详情", 
-               description = "查询帖子详细信息并自动增加浏览量，通过请求头携带satoken进行认证")
+    @Operation(summary = "根据ID查询帖子详情", 
+               description = "获取指定帖子的详细信息，包含作者、点赞、收藏等状态，通过请求头携带satoken进行认证")
     @GetMapping("/posts/{postId}")
     public ApiResponse<CommunityPostInfo> getPostById(
-            @Parameter(description = "帖子ID", example = "1") @PathVariable /* @NotNull */ Long postId,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @Parameter(description = "帖子ID", example = "1")
+            @PathVariable /* @NotNull */ Long postId) {
+        
+        // 🔥 从 SaToken 获取当前登录用户ID
+        Long userId = StpUtil.getLoginIdAsLong();
         
         log.info("查询帖子详情，帖子ID: {}, 用户ID: {}", postId, userId);
 
@@ -107,9 +111,10 @@ public class CommunityController {
     @PostMapping("/posts")
     public ApiResponse<CommunityPostInfo> createPost(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "帖子创建请求数据", required = true)
-            @RequestBody /* @Valid */ CommunityPostCreateRequest request,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @RequestBody /* @Valid */ CommunityPostCreateRequest request) {
         
+        // 🔥 从 SaToken 获取当前登录用户ID
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("创建帖子，用户ID: {}, 标题: {}", userId, request.getTitle());
 
         try {
@@ -137,9 +142,10 @@ public class CommunityController {
     public ApiResponse<CommunityPostInfo> updatePost(
             @Parameter(description = "帖子ID", example = "1")
             @PathVariable /* @NotNull */ Long postId,
-            @RequestBody /* @Valid */ CommunityPostUpdateRequest request,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @RequestBody /* @Valid */ CommunityPostUpdateRequest request) {
         
+        // 🔥 从 SaToken 获取当前登录用户ID
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("更新帖子，帖子ID: {}, 用户ID: {}", postId, userId);
 
         try {
@@ -160,9 +166,10 @@ public class CommunityController {
     @DeleteMapping("/posts/{postId}")
     public ApiResponse<Void> deletePost(
             @Parameter(description = "帖子ID", example = "1")
-            @PathVariable /* @NotNull */ Long postId,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @PathVariable /* @NotNull */ Long postId) {
         
+        // 🔥 从 SaToken 获取当前登录用户ID
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("删除帖子，帖子ID: {}, 用户ID: {}", postId, userId);
 
         try {
@@ -182,9 +189,10 @@ public class CommunityController {
     @PostMapping("/posts/{postId}/like")
     public ApiResponse<Void> togglePostLike(
             @Parameter(description = "帖子ID", example = "1")
-            @PathVariable /* @NotNull */ Long postId,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @PathVariable /* @NotNull */ Long postId) {
         
+        // 🔥 从 SaToken 获取当前登录用户ID
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("切换帖子点赞状态，帖子ID: {}, 用户ID: {}", postId, userId);
 
         try {
@@ -204,9 +212,9 @@ public class CommunityController {
     @PostMapping("/posts/{postId}/bookmark")
     public ApiResponse<Void> togglePostBookmark(
             @Parameter(description = "帖子ID", example = "1")
-            @PathVariable /* @NotNull */ Long postId,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @PathVariable /* @NotNull */ Long postId) {
         
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("切换帖子收藏状态，帖子ID: {}, 用户ID: {}", postId, userId);
 
         try {
@@ -244,9 +252,9 @@ public class CommunityController {
     public ApiResponse<CommunityPostPageResult> getUserPosts(
             @PathVariable /* @NotNull */ Long authorId,
             @RequestParam(defaultValue = "1") /* @Min(1) */ int page,
-            @RequestParam(defaultValue = "20") /* @Min(1) */ int size,
-            @RequestHeader(value = "userId", defaultValue = "1") Long currentUserId) {
+            @RequestParam(defaultValue = "20") /* @Min(1) */ int size) {
         
+        Long currentUserId = StpUtil.getLoginIdAsLong();
         log.info("查询用户发布的帖子，作者ID: {}, 当前用户ID: {}", authorId, currentUserId);
 
         try {
@@ -264,9 +272,9 @@ public class CommunityController {
     @GetMapping("/bookmarks")
     public ApiResponse<CommunityPostPageResult> getUserBookmarks(
             @RequestParam(defaultValue = "1") /* @Min(1) */ int page,
-            @RequestParam(defaultValue = "20") /* @Min(1) */ int size,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @RequestParam(defaultValue = "20") /* @Min(1) */ int size) {
         
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("查询用户收藏的帖子，用户ID: {}", userId);
 
         try {
@@ -285,9 +293,9 @@ public class CommunityController {
     public ApiResponse<CommunityPostPageResult> getPostsByTag(
             @PathVariable /* @NotNull */ String tag,
             @RequestParam(defaultValue = "1") /* @Min(1) */ int page,
-            @RequestParam(defaultValue = "20") /* @Min(1) */ int size,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @RequestParam(defaultValue = "20") /* @Min(1) */ int size) {
         
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("根据标签查询帖子，标签: {}, 用户ID: {}", tag, userId);
 
         try {
@@ -305,9 +313,9 @@ public class CommunityController {
     @GetMapping("/posts/hot")
     public ApiResponse<List<CommunityPostInfo>> getHotPosts(
             @RequestParam(defaultValue = "7") int days,
-            @RequestParam(defaultValue = "10") int limit,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @RequestParam(defaultValue = "10") int limit) {
         
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("查询热门帖子，天数: {}, 限制: {}, 用户ID: {}", days, limit, userId);
 
         try {
@@ -459,9 +467,9 @@ public class CommunityController {
     @GetMapping("/posts/{postId}/comments")
     public ApiResponse<List<CommunityCommentInfo>> getPostComments(
             @Parameter(description = "帖子ID", example = "1")
-            @PathVariable /* @NotNull */ Long postId,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @PathVariable /* @NotNull */ Long postId) {
         
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("获取帖子评论列表，帖子ID: {}, 用户ID: {}", postId, userId);
 
         try {
@@ -481,9 +489,9 @@ public class CommunityController {
     @PostMapping("/comments")
     public ApiResponse<CommunityCommentInfo> createComment(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "评论创建请求数据", required = true)
-            @RequestBody /* @Valid */ CommunityCommentCreateRequest request,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @RequestBody /* @Valid */ CommunityCommentCreateRequest request) {
         
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("创建评论，用户ID: {}, 帖子ID: {}", userId, request.getPostId());
 
         try {
@@ -503,9 +511,9 @@ public class CommunityController {
     @DeleteMapping("/comments/{commentId}")
     public ApiResponse<Void> deleteComment(
             @Parameter(description = "评论ID", example = "1")
-            @PathVariable /* @NotNull */ Long commentId,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @PathVariable /* @NotNull */ Long commentId) {
         
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("删除评论，评论ID: {}, 用户ID: {}", commentId, userId);
 
         try {
@@ -525,9 +533,9 @@ public class CommunityController {
     @PostMapping("/comments/{commentId}/like")
     public ApiResponse<Void> toggleCommentLike(
             @Parameter(description = "评论ID", example = "1")
-            @PathVariable /* @NotNull */ Long commentId,
-            @RequestHeader(value = "userId", defaultValue = "1") Long userId) {
+            @PathVariable /* @NotNull */ Long commentId) {
         
+        Long userId = StpUtil.getLoginIdAsLong();
         log.info("切换评论点赞状态，评论ID: {}, 用户ID: {}", commentId, userId);
 
         try {

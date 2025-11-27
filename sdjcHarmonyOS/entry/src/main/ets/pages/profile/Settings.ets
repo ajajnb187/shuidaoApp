@@ -2,6 +2,12 @@
 import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { Colors, FontSizes, Spacing } from '../../constants/AppConstants';
+import { ApiService, AppVersionInfo } from '../../services/ApiService';
+import bundleManager from '@ohos.bundle.bundleManager';
+import common from '@ohos.app.ability.common';
+import Want from '@ohos.app.ability.Want';
+import { BusinessError } from '@kit.BasicServicesKit';
+import pasteboard from '@ohos.pasteboard';
 
 @Entry
 @Component
@@ -11,9 +17,28 @@ struct Settings {
   @State saveHistory: boolean = true;
   @State language: string = '简体中文';
   @State theme: string = '浅色';
+  @State currentVersion: string = '1.0.3';
+  @State currentVersionCode: number = 1000001;
+  @State isCheckingUpdate: boolean = false;
+  private apiService = ApiService.getInstance();
 
   aboutToAppear() {
     this.loadSettings();
+    this.loadCurrentVersion();
+  }
+
+  // 加载当前应用版本
+  private async loadCurrentVersion() {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      const bundleInfo = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      this.currentVersion = bundleInfo.versionName;
+      this.currentVersionCode = bundleInfo.versionCode;
+      console.info('[Settings] 当前版本:', this.currentVersion, '版本代码:', this.currentVersionCode);
+    } catch (error) {
+      console.error('[Settings] 获取版本信息失败:', error);
+      // 使用默认版本信息
+    }
   }
 
   // 加载设置
@@ -58,6 +83,163 @@ struct Settings {
       duration: 2000
     });
   }
+
+  // 检查更新
+  private async checkForUpdate() {
+    if (this.isCheckingUpdate) {
+      return;
+    }
+
+    this.isCheckingUpdate = true;
+    this.showToast('正在检查更新...');
+
+    try {
+      console.info('[Settings] 开始检查更新');
+      const response = await this.apiService.checkUpdate(this.currentVersion, this.currentVersionCode);
+      
+      if (response.success && response.data) {
+        const versionInfo = response.data;
+        console.info('[Settings] 检查更新成功:', versionInfo);
+        
+        if (versionInfo.needUpdate) {
+          // 显示更新对话框
+          this.showUpdateDialog(versionInfo);
+        } else {
+          this.showToast('已是最新版本');
+        }
+      } else {
+        this.showToast('检查更新失败');
+      }
+    } catch (error) {
+      console.error('[Settings] 检查更新失败:', error);
+      this.showToast('检查更新失败，请稍后重试');
+    } finally {
+      this.isCheckingUpdate = false;
+    }
+  }
+
+  // 显示更新对话框
+  private showUpdateDialog(versionInfo: AppVersionInfo) {
+    const updateMessage = `${versionInfo.updateDescription}\n\n版本: ${versionInfo.versionName}\n大小: ${versionInfo.fileSize}MB`;
+    
+    // 根据是否强制更新决定对话框选项
+    if (versionInfo.forceUpdate) {
+      // 强制更新：只显示"立即更新"按钮
+      promptAction.showDialog({
+        title: '⚠️ 强制更新',
+        message: updateMessage,
+        buttons: [
+          { text: '立即更新', color: Colors.PRIMARY }
+        ]
+      }).then(() => {
+        this.openAppMarket(versionInfo);
+      });
+    } else {
+      // 普通更新：显示"稍后更新"和"立即更新"
+      promptAction.showDialog({
+        title: versionInfo.updateTitle,
+        message: updateMessage,
+        buttons: [
+          { text: '稍后更新', color: Colors.TEXT_SECONDARY },
+          { text: '立即更新', color: Colors.PRIMARY }
+        ]
+      }).then((result) => {
+        if (result.index === 1) {
+          this.openAppMarket(versionInfo);
+        }
+      });
+    }
+  }
+  
+  // 打开应用市场
+  private async openAppMarket(versionInfo: AppVersionInfo) {
+    const context = getContext(this) as common.UIAbilityContext;
+    
+    try {
+      console.info('[Settings] 尝试通过应用市场下载');
+      const bundleInfo = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      const bundleName = bundleInfo.name;
+      
+      console.info('[Settings] 应用包名:', bundleName);
+      this.showToast('正在打开应用市场...');
+      
+      // 方案1: 使用应用市场专用协议（推荐）
+      const marketWant: Want = {
+        action: 'ohos.want.action.viewData',
+        uri: `appmarket://details?id=${bundleName}`,
+        entities: ['entity.system.default']
+      };
+      
+      await context.startAbility(marketWant);
+      console.info('[Settings] 成功打开应用市场');
+    } catch (error) {
+      const err = error as BusinessError;
+      console.error('[Settings] 应用市场方案失败 - code:', err.code, 'message:', err.message);
+      
+      // 方案2: 使用浏览器打开AppGallery网页
+      this.openInBrowser(versionInfo);
+    }
+  }
+  
+  // 在浏览器中打开AppGallery
+  private async openInBrowser(versionInfo: AppVersionInfo) {
+    try {
+      const downloadLink = versionInfo.appGalleryUrl || versionInfo.downloadUrl;
+      
+      if (!downloadLink) {
+        this.showToast('未配置下载地址');
+        return;
+      }
+      
+      console.info('[Settings] 使用浏览器打开:', downloadLink);
+      const context = getContext(this) as common.UIAbilityContext;
+      
+      const browserWant: Want = {
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: downloadLink
+      };
+      
+      await context.startAbility(browserWant);
+      console.info('[Settings] 已在浏览器中打开');
+      this.showToast('已在浏览器中打开下载页');
+    } catch (error) {
+      const err = error as BusinessError;
+      console.error('[Settings] 浏览器打开失败:', err.code, err.message);
+      
+      // 方案3: 提示用户并复制链接
+      const downloadLink = versionInfo.appGalleryUrl || versionInfo.downloadUrl || '';
+      
+      promptAction.showDialog({
+        title: '更新提示',
+        message: `应用更新功能在上架后自动启用。\n\n当前您可以：\n1. 复制下载链接在浏览器中打开\n2. 等待应用正式上架\n\n下载链接：${downloadLink}`,
+        buttons: [
+          { text: '取消', color: Colors.TEXT_SECONDARY },
+          { text: '复制链接', color: Colors.PRIMARY }
+        ]
+      }).then((result) => {
+        if (result.index === 1 && downloadLink) {
+          this.copyToClipboard(downloadLink);
+        }
+      });
+    }
+  }
+  
+  // 复制到剪贴板
+  private copyToClipboard(text: string) {
+    try {
+      const pasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      const systemPasteboard = pasteboard.getSystemPasteboard();
+      systemPasteboard.setData(pasteData);
+      
+      console.info('[Settings] 已复制到剪贴板:', text);
+      this.showToast('链接已复制，请在浏览器中粘贴打开');
+    } catch (error) {
+      console.error('[Settings] 复制失败:', error);
+      this.showToast('复制失败');
+    }
+  }
+
 
   // 构建设置项
   @Builder
@@ -293,9 +475,9 @@ struct Settings {
               this.SettingItemBuilder(
                 '📱',
                 '检查更新',
-                '当前版本: 1.0.0',
+                `当前版本: ${this.currentVersion}`,
                 () => {
-                  this.showToast('已是最新版本');
+                  this.checkForUpdate();
                 }
               )
             }

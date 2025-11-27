@@ -1,9 +1,9 @@
 {
   "app": {
-    "bundleName": "com.example.sdjcharmonyos",
-    "vendor": "example",
-    "versionCode": 1000000,
-    "versionName": "1.0.0",
+    "bundleName": "com.huawei.hongmeng",
+    "vendor": "huawei",
+    "versionCode": 1000001,
+    "versionName": "1.0.3",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

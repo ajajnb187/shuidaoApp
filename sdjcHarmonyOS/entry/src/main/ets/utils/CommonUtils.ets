@@ -21,19 +21,35 @@ export class DateUtils {
   }
 
   // 获取相对时间描述
-  static getRelativeTime(date: Date | string): string {
-    const d = typeof date === 'string' ? new Date(date) : date;
-    const now = new Date();
-    const diffMs = now.getTime() - d.getTime();
-    const diffMinutes = Math.floor(diffMs / (1000 * 60));
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  static getRelativeTime(date: Date | string | null | undefined): string {
+    // 🔥 处理空值情况
+    if (!date) {
+      return '未知时间';
+    }
+    
+    try {
+      const d = typeof date === 'string' ? new Date(date) : date;
+      
+      // 检查日期是否有效
+      if (isNaN(d.getTime())) {
+        return '未知时间';
+      }
+      
+      const now = new Date();
+      const diffMs = now.getTime() - d.getTime();
+      const diffMinutes = Math.floor(diffMs / (1000 * 60));
+      const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+      const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
 
-    if (diffMinutes < 1) return '刚刚';
-    if (diffMinutes < 60) return `${diffMinutes}分钟前`;
-    if (diffHours < 24) return `${diffHours}小时前`;
-    if (diffDays < 7) return `${diffDays}天前`;
-    return DateUtils.formatDate(d);
+      if (diffMinutes < 1) return '刚刚';
+      if (diffMinutes < 60) return `${diffMinutes}分钟前`;
+      if (diffHours < 24) return `${diffHours}小时前`;
+      if (diffDays < 7) return `${diffDays}天前`;
+      return DateUtils.formatDate(d);
+    } catch (error) {
+      console.error('[DateUtils] 时间格式化错误:', error);
+      return '未知时间';
+    }
   }
 }
 

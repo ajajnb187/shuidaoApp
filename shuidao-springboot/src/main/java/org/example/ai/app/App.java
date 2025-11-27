@@ -1,10 +1,10 @@
 package org.example.ai.app;
 
 import org.example.ai.dto.DiagnosisResponse;
+import org.example.ai.service.rag.ContextEnhancementService;
 import org.example.ai.service.rag.ManualRAGService;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -43,6 +43,9 @@ public class App {
 
     // 手动RAG服务
     private final ManualRAGService manualRAGService;
+    
+    // 会话上下文增强服务（指代消解）
+    private final ContextEnhancementService contextEnhancementService;
 
     /**
      * 注入MCP服务的工具回调提供者
@@ -63,13 +66,15 @@ public class App {
                @Qualifier("diagnosisRagChatClient") ChatClient diagnosisRagChatClient,
                @Qualifier("streamChatClient") ChatClient streamChatClient,
                ChatMemory chatMemory,
-               ManualRAGService manualRAGService) {
+               ManualRAGService manualRAGService,
+               ContextEnhancementService contextEnhancementService) {
         this.diagnosisChatClient = diagnosisChatClient;
         this.conversationChatClient = conversationChatClient;
         this.diagnosisRagChatClient = diagnosisRagChatClient;
         this.streamChatClient = streamChatClient;
         this.chatMemory = chatMemory;
         this.manualRAGService = manualRAGService;
+        this.contextEnhancementService = contextEnhancementService;
         
         // 初始化结构化输出转换器
         this.diagnosisConverter = new BeanOutputConverter<>(DiagnosisResponse.class);
@@ -100,10 +105,32 @@ public class App {
                 // 发送进度消息
                 fluxSink.next("{\"type\":\"progress\",\"content\":\"📋 正在分析病虫害特征...\"}");
                 
+                // 🔥 重要修复1：先进行指代消解，将"这种病"替换为具体病害名称
+                String enhancedQuestion = contextEnhancementService.enhanceUserQuestion(message, conversationId);
+                log.info("📝 指代消解处理：\"{}\" -> \"{}\"", 
+                         message.equals(enhancedQuestion) ? "无变化" : message, 
+                         enhancedQuestion);
+                
+                // 🔥 重要修复2：即使有会话ID，也要进行RAG增强
+                // 判断是否为初始诊断（包含"检测到水稻病虫害"或"发现水稻病虫害"关键词）
+                // 注意：这里使用enhancedQuestion来判断，因为指代消解后可能包含具体病害名称
+                boolean isInitialDiagnosis = enhancedQuestion.contains("检测到水稻病虫害") || 
+                                            enhancedQuestion.contains("发现水稻病虫害") ||
+                                            enhancedQuestion.contains("根据图像检测结果");
+                
+                String finalMessage;
+                if (isInitialDiagnosis) {
+                    log.info("🔍 检测到初始诊断请求，启用诊断RAG增强");
+                    finalMessage = manualRAGService.enhanceDiagnosisMessageWithRAG(enhancedQuestion);
+                } else {
+                    log.info("💬 后续聊天消息，使用聊天RAG增强（已包含指代消解）");
+                    finalMessage = manualRAGService.enhanceChatMessageWithRAG(enhancedQuestion);
+                }
+                
                 // 使用流式专用ChatClient（输出用户友好文本），带记忆功能
                 streamChatClient
                         .prompt()
-                        .user(message)
+                        .user(finalMessage)
                         .toolCallbacks(toolCallbackProvider)
                         .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId))
                         .stream()

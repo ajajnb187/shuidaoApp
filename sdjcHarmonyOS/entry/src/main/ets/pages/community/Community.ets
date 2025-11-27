@@ -26,12 +26,15 @@ export struct Community {
   @State orderBy: string = 'latest';
   
   // 发布帖子相关状态
-  @State showCreateDialog: boolean = false;
   @State postTitle: string = '';
   @State postContent: string = '';
   @State postType: PostType = PostType.EXPERIENCE;
   @State postTags: string[] = [];
   @State postLocation: string = '';
+  
+  // 对话框控制器
+  private createPostDialogController: CustomDialogController | null = null;
+  private postDetailDialogController: CustomDialogController | null = null;
   
   // Toast提示
   @State showToast: boolean = false;
@@ -39,7 +42,6 @@ export struct Community {
   @State toastType: ToastType = ToastType.INFO;
   
   // 帖子详情相关状态
-  @State showPostDetail: boolean = false;
   @State selectedPost: Post | null = null;
   @State postComments: Comment[] = [];
   @State newComment: string = '';
@@ -95,6 +97,8 @@ export struct Community {
       if (response.success && response.data) {
         const pageResult = response.data;
         
+        console.info('[Community] 📦 API返回数据:', JSON.stringify(pageResult.posts.slice(0, 2)));
+        
         if (refresh || this.currentPage === 1) {
           this.posts = pageResult.posts;
         } else {
@@ -104,17 +108,20 @@ export struct Community {
         this.hasMoreData = pageResult.hasNext;
         this.currentPage += 1;
         
-        console.info('[Community] 加载帖子成功，当前帖子数:', this.posts.length);
+        console.info('[Community] ✅ 加载帖子成功，当前帖子数:', this.posts.length);
+        console.info('[Community] 📊 第一个帖子的评论数:', this.posts.length > 0 ? this.posts[0].comments : 'N/A');
       } else {
+        console.error('[Community] ❌ API返回失败:', response.message);
         this.showToastMessage('加载帖子失败：' + (response.message || '未知错误'), ToastType.ERROR);
       }
     } catch (error) {
-      console.error('[Community] 加载帖子失败:', error);
+      console.error('[Community] ❌ 加载帖子异常:', error);
+      console.error('[Community] ❌ 错误详情:', JSON.stringify(error));
       this.showToastMessage('网络连接失败，请重试', ToastType.ERROR);
       
       // 如果是首次加载失败，显示模拟数据
       if (refresh && this.posts.length === 0) {
-        console.info('[Community] 使用模拟数据作为后备');
+        console.warn('[Community] ⚠️ 使用模拟数据作为后备（非真实数据！）');
         this.posts = this.generateMockPosts();
       }
     } finally {
@@ -194,6 +201,21 @@ export struct Community {
     return config || { name: '其他', color: Colors.TEXT_SECONDARY };
   }
 
+  // 获取标签颜色（根据索引返回不同颜色）
+  private getTagColor(index: number): string {
+    const colors = [
+      '#4CAF50', // 绿色
+      '#2196F3', // 蓝色
+      '#FF9800', // 橙色
+      '#9C27B0', // 紫色
+      '#F44336', // 红色
+      '#00BCD4', // 青色
+      '#8BC34A', // 浅绿
+      '#FF5722'  // 深橙
+    ];
+    return colors[index % colors.length];
+  }
+
   // 过滤帖子
   private getFilteredPosts(): Post[] {
     return this.posts; // 现在在API层面已经处理了过滤
@@ -233,10 +255,47 @@ export struct Community {
     }
   }
 
+  // 删除帖子
+  private async deletePost(post: Post) {
+    console.info('[Community] 🗑️ 删除帖子:', post.id);
+    
+    try {
+      const response = await this.apiService.deleteCommunityPost(post.id);
+      if (response.success) {
+        this.showToastMessage('删除成功', ToastType.SUCCESS);
+        // 从列表中移除
+        this.posts = this.posts.filter(p => p.id !== post.id);
+        console.info('[Community] ✅ 帖子已删除');
+      } else {
+        this.showToastMessage('删除失败：' + (response.message || '未知错误'), ToastType.ERROR);
+      }
+    } catch (error) {
+      console.error('[Community] ❌ 删除帖子失败:', error);
+      this.showToastMessage('网络连接失败，请重试', ToastType.ERROR);
+    }
+  }
+
   // 发布新帖子
   private createNewPost() {
+    console.info('[Community] 🚀 开始创建新帖子');
     this.clearPostForm();
-    this.showCreateDialog = true;
+    
+    // 使用CustomDialogController
+    this.createPostDialogController = new CustomDialogController({
+      builder: () => {
+        this.CreatePostDialog()
+      },
+      alignment: DialogAlignment.Center,
+      offset: { dx: 0, dy: 0 },
+      customStyle: true,
+      cancel: () => {
+        console.info('[Community] 发布对话框被取消');
+        this.clearPostForm();
+      }
+    });
+    
+    this.createPostDialogController.open();
+    console.info('[Community] ✅ 对话框已打开');
   }
 
   // 清空发布表单
@@ -266,7 +325,11 @@ export struct Community {
       const response = await this.apiService.createCommunityPost(postData);
       if (response.success && response.data) {
         this.showToastMessage('发布成功', ToastType.SUCCESS);
-        this.showCreateDialog = false;
+        
+        // 关闭对话框
+        if (this.createPostDialogController) {
+          this.createPostDialogController.close();
+        }
         this.clearPostForm();
         
         // 重新加载帖子列表
@@ -332,7 +395,6 @@ export struct Community {
     this.selectedPost = post;
     this.newComment = '';
     this.replyToComment = null;
-    this.showPostDetail = true;
     
     // 增加浏览量（本地）
     post.views += 1;
@@ -341,6 +403,26 @@ export struct Community {
     await this.loadPostComments(post.id);
     
     console.info('[Community] 打开帖子详情:', post.title);
+    
+    // 使用CustomDialogController
+    this.postDetailDialogController = new CustomDialogController({
+      builder: () => {
+        this.PostDetailDialog()
+      },
+      alignment: DialogAlignment.Center,
+      offset: { dx: 0, dy: 0 },
+      customStyle: true,
+      cancel: () => {
+        console.info('[Community] 帖子详情对话框被取消');
+        this.selectedPost = null;
+        this.postComments = [];
+        this.newComment = '';
+        this.replyToComment = null;
+      }
+    });
+    
+    this.postDetailDialogController.open();
+    console.info('[Community] ✅ 帖子详情对话框已打开');
   }
 
   // 从后端加载帖子的评论列表
@@ -501,58 +583,119 @@ export struct Community {
   build() {
     Stack() {
     Column() {
-      // 顶部标题和发布按钮
+      // 顶部标题和发布按钮（优化样式）
       Row() {
-        Text('社区讨论')
-          .fontSize(FontSizes.EXTRA_LARGE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Colors.TEXT_PRIMARY)
+        Column({ space: 4 }) {
+          Text('社区讨论')
+            .fontSize(28)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Colors.TEXT_PRIMARY)
+            .letterSpacing(1)
+          
+          Text('分享交流 · 共同成长')
+            .fontSize(FontSizes.SMALL)
+            .fontColor(Colors.TEXT_DISABLED)
+            .opacity(0.8)
+        }
+        .alignItems(HorizontalAlign.Start)
 
         Blank()
 
-        CustomButton({
-          text: '+ 发布',
-          type: ButtonType.PRIMARY,
-          buttonSize: ButtonSize.MEDIUM,
-          onButtonClick: () => {
-            this.createNewPost();
-          }
+        // 美化发布按钮
+        Row({ space: 6 }) {
+          Text('✍️')
+            .fontSize(18)
+            .fontColor(Colors.SURFACE)
+          Text('发布')
+            .fontSize(FontSizes.NORMAL)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Colors.SURFACE)
+        }
+        .width(100)
+        .height(44)
+        .padding({ left: 16, right: 16 })
+        .backgroundColor(Colors.PRIMARY)
+        .borderRadius(22)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .shadow({
+          radius: 8,
+          color: Colors.PRIMARY + '50',
+          offsetX: 0,
+          offsetY: 4
         })
+        .onClick(() => {
+          console.info('[Community] 🔥 点击发布按钮');
+          this.createNewPost();
+        })
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
       }
       .width('100%')
-      .padding(Spacing.MEDIUM)
+      .padding({ left: Spacing.LARGE, right: Spacing.LARGE, top: Spacing.MEDIUM, bottom: Spacing.MEDIUM })
       .backgroundColor(Colors.SURFACE)
 
-      // 筛选器
+      // 筛选器（美化样式）
       Scroll() {
-        Row({ space: 12 }) {
+        Row({ space: 10 }) {
+          // 全部按钮
           Text('全部')
             .fontSize(FontSizes.NORMAL)
+            .fontWeight(this.currentFilter === 'all' ? FontWeight.Bold : FontWeight.Normal)
             .fontColor(this.currentFilter === 'all' ? Colors.SURFACE : Colors.TEXT_SECONDARY)
-            .backgroundColor(this.currentFilter === 'all' ? Colors.PRIMARY : Colors.BACKGROUND)
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .borderRadius(16)
+            .backgroundColor(this.currentFilter === 'all' ? Colors.PRIMARY : '#F5F5F5')
+            .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+            .borderRadius(20)
+            .border(this.currentFilter === 'all' ? undefined : {
+              width: 1,
+              color: Colors.BORDER
+            })
+            .shadow(this.currentFilter === 'all' ? {
+              radius: 6,
+              color: Colors.PRIMARY + '40',
+              offsetX: 0,
+              offsetY: 2
+            } : undefined)
             .onClick(() => {
               this.switchFilter('all');
+            })
+            .animation({
+              duration: 200,
+              curve: Curve.EaseInOut
             })
 
           ForEach(Object.keys(BusinessConstants.POST_TYPES), (type: string) => {
             Text(BusinessConstants.POST_TYPES[type].name)
               .fontSize(FontSizes.NORMAL)
+              .fontWeight(this.currentFilter === type ? FontWeight.Bold : FontWeight.Normal)
               .fontColor(this.currentFilter === type ? Colors.SURFACE : Colors.TEXT_SECONDARY)
-              .backgroundColor(this.currentFilter === type ? Colors.PRIMARY : Colors.BACKGROUND)
-              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-              .borderRadius(16)
+              .backgroundColor(this.currentFilter === type ? Colors.PRIMARY : '#F5F5F5')
+              .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+              .borderRadius(20)
+              .border(this.currentFilter === type ? undefined : {
+                width: 1,
+                color: Colors.BORDER
+              })
+              .shadow(this.currentFilter === type ? {
+                radius: 6,
+                color: Colors.PRIMARY + '40',
+                offsetX: 0,
+                offsetY: 2
+              } : undefined)
               .onClick(() => {
                 this.switchFilter(type as PostType);
               })
+              .animation({
+                duration: 200,
+                curve: Curve.EaseInOut
+              })
           })
         }
-        .padding({ left: Spacing.MEDIUM, right: Spacing.MEDIUM })
+        .padding({ left: Spacing.LARGE, right: Spacing.LARGE })
       }
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
       .backgroundColor(Colors.SURFACE)
+      .padding({ top: 8, bottom: 12 })
 
       // 帖子列表
       if (this.isLoading) {
@@ -573,46 +716,75 @@ export struct Community {
         .alignItems(HorizontalAlign.Center)
       } else {
         Scroll() {
-          Column({ space: 12 }) {
+          Column({ space: 16 }) {
             ForEach(this.getFilteredPosts(), (post: Post) => {
-              Column({ space: 12 }) {
+              Column({ space: 14 }) {
                 // 帖子头部：作者信息和类型
                 Row({ space: 12 }) {
-                  // 作者头像
-                  Image(post.authorAvatar || $r('app.media.startIcon'))
-                    .width(40)
-                    .height(40)
-                    .borderRadius(20)
-                    .backgroundColor(Colors.BACKGROUND)
+                  // 作者头像（增强样式）
+                  Stack() {
+                    Image(post.authorAvatar || $r('app.media.startIcon'))
+                      .width(44)
+                      .height(44)
+                      .borderRadius(22)
+                      .backgroundColor('#F0F0F0')
+                    
+                    // 头像边框渐变
+                    Column()
+                      .width(44)
+                      .height(44)
+                      .borderRadius(22)
+                      .border({
+                        width: 2,
+                        color: $r('sys.color.ohos_id_color_palette8')
+                      })
+                  }
 
                   // 作者信息
-                  Column({ space: 2 }) {
-                    Row() {
+                  Column({ space: 4 }) {
+                    Row({ space: 8 }) {
                       Text(post.authorName)
-                        .fontSize(FontSizes.NORMAL)
-                        .fontWeight(FontWeight.Medium)
+                        .fontSize(FontSizes.MEDIUM)
+                        .fontWeight(FontWeight.Bold)
                         .fontColor(Colors.TEXT_PRIMARY)
+                      
+                      // 认证徽章（示例）
+                      Text('✔️')
+                        .fontSize(12)
+                        .fontColor('#4CAF50')
 
                       Blank()
 
+                      // 美化类型标签
                       Text(this.getPostTypeConfig(post.type).name)
                         .fontSize(FontSizes.SMALL)
-                        .fontColor(this.getPostTypeConfig(post.type).color)
-                        .backgroundColor(this.getPostTypeConfig(post.type).color + '20')
-                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                        .borderRadius(4)
+                        .fontColor(Colors.SURFACE)
+                        .fontWeight(FontWeight.Medium)
+                        .backgroundColor(this.getPostTypeConfig(post.type).color)
+                        .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                        .borderRadius(12)
+                        .shadow({
+                          radius: 4,
+                          color: this.getPostTypeConfig(post.type).color + '40',
+                          offsetX: 0,
+                          offsetY: 2
+                        })
                     }
                     .width('100%')
 
-                    Row() {
+                    Row({ space: 6 }) {
+                      Text('🕒')
+                        .fontSize(12)
                       Text(DateUtils.getRelativeTime(post.createTime))
                         .fontSize(FontSizes.SMALL)
-                        .fontColor(Colors.TEXT_SECONDARY)
+                        .fontColor(Colors.TEXT_DISABLED)
 
                       if (post.location) {
-                        Text(` · ${post.location}`)
+                        Text('📍')
+                          .fontSize(12)
+                        Text(post.location)
                           .fontSize(FontSizes.SMALL)
-                          .fontColor(Colors.TEXT_SECONDARY)
+                          .fontColor(Colors.TEXT_DISABLED)
                       }
                     }
                   }
@@ -620,36 +792,47 @@ export struct Community {
                   .alignItems(HorizontalAlign.Start)
                 }
 
-                // 帖子内容
-                Column({ space: 8 }) {
+                // 帖子内容（增强排版）
+                Column({ space: 10 }) {
+                  // 标题 - 更突出
                   Text(post.title)
-                    .fontSize(FontSizes.MEDIUM)
-                    .fontWeight(FontWeight.Medium)
+                    .fontSize(FontSizes.LARGE)
+                    .fontWeight(FontWeight.Bold)
                     .fontColor(Colors.TEXT_PRIMARY)
+                    .lineHeight(26)
                     .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .letterSpacing(0.5)
 
+                  // 内容预览 - 更清晰
                   Text(StringUtils.truncate(post.content, 120))
                     .fontSize(FontSizes.NORMAL)
                     .fontColor(Colors.TEXT_SECONDARY)
-                    .lineHeight(20)
+                    .lineHeight(22)
                     .maxLines(3)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .opacity(0.85)
                 }
                 .width('100%')
                 .alignItems(HorizontalAlign.Start)
+                .padding({ top: 4, bottom: 4 })
 
-                // 标签
+                // 标签（美化样式）
                 if (post.tags && post.tags.length > 0) {
                   Scroll() {
-                    Row({ space: 6 }) {
-                      ForEach(post.tags, (tag: string) => {
+                    Row({ space: 8 }) {
+                      ForEach(post.tags, (tag: string, index: number) => {
                         Text(`#${tag}`)
                           .fontSize(FontSizes.SMALL)
-                          .fontColor(Colors.PRIMARY)
-                          .backgroundColor(Colors.PRIMARY + '10')
-                          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                          .borderRadius(4)
+                          .fontColor(this.getTagColor(index))
+                          .fontWeight(FontWeight.Medium)
+                          .backgroundColor(this.getTagColor(index) + '15')
+                          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                          .borderRadius(8)
+                          .border({
+                            width: 1,
+                            color: this.getTagColor(index) + '30'
+                          })
                       })
                     }
                   }
@@ -657,61 +840,126 @@ export struct Community {
                   .scrollBar(BarState.Off)
                 }
 
-                // 互动按钮
+                // 分割线
+                Divider()
+                  .color(Colors.BORDER)
+                  .strokeWidth(1)
+                  .opacity(0.3)
+                  .margin({ top: 4, bottom: 4 })
+
+                // 互动按钮（美化样式）
                 Row() {
-                  // 点赞
-                  Row({ space: 4 }) {
+                  // 点赞按钮
+                  Row({ space: 6 }) {
                     Text(post.isLiked ? '❤️' : '🤍')
-                      .fontSize(FontSizes.MEDIUM)
+                      .fontSize(18)
+                      .animation({
+                        duration: 300,
+                        curve: Curve.EaseInOut
+                      })
 
                     Text(`${post.likes}`)
-                      .fontSize(FontSizes.SMALL)
-                      .fontColor(Colors.TEXT_SECONDARY)
+                      .fontSize(FontSizes.NORMAL)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(post.isLiked ? '#FF6B6B' : Colors.TEXT_SECONDARY)
                   }
+                  .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+                  .borderRadius(20)
+                  .backgroundColor(post.isLiked ? '#FFE5E5' : 'transparent')
                   .onClick(() => {
                     this.toggleLike(post);
                   })
 
-                  // 评论
-                  Row({ space: 4 }) {
+                  // 评论按钮
+                  Row({ space: 6 }) {
                     Text('💬')
-                      .fontSize(FontSizes.MEDIUM)
+                      .fontSize(18)
 
                     Text(`${post.comments}`)
-                      .fontSize(FontSizes.SMALL)
+                      .fontSize(FontSizes.NORMAL)
+                      .fontWeight(FontWeight.Medium)
                       .fontColor(Colors.TEXT_SECONDARY)
                   }
-                  .margin({ left: 20 })
+                  .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+                  .borderRadius(20)
+                  .margin({ left: 12 })
 
                   // 浏览量
-                  Row({ space: 4 }) {
+                  Row({ space: 6 }) {
                     Text('👁️')
-                      .fontSize(FontSizes.MEDIUM)
+                      .fontSize(18)
 
                     Text(`${post.views}`)
-                      .fontSize(FontSizes.SMALL)
+                      .fontSize(FontSizes.NORMAL)
+                      .fontWeight(FontWeight.Medium)
                       .fontColor(Colors.TEXT_SECONDARY)
                   }
-                  .margin({ left: 20 })
+                  .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+                  .borderRadius(20)
+                  .margin({ left: 12 })
 
                   Blank()
 
-                  // 收藏
-                  Text(post.isBookmarked ? '⭐' : '☆')
-                    .fontSize(FontSizes.MEDIUM)
+                  // 收藏按钮
+                  Row() {
+                    Text(post.isBookmarked ? '⭐' : '☆')
+                      .fontSize(22)
+                      .fontColor(post.isBookmarked ? '#FFD700' : Colors.TEXT_SECONDARY)
+                      .animation({
+                        duration: 300,
+                        curve: Curve.EaseInOut
+                      })
+                  }
+                  .width(40)
+                  .height(40)
+                  .borderRadius(20)
+                  .backgroundColor(post.isBookmarked ? '#FFF9E6' : 'transparent')
+                  .justifyContent(FlexAlign.Center)
+                  .onClick(() => {
+                    this.toggleBookmark(post);
+                  })
+                  
+                  // 删除按钮（只有作者可见）
+                  if (post.authorId === this.getCurrentUserInfo().id) {
+                    Row() {
+                      Text('🗑️')
+                        .fontSize(20)
+                        .fontColor(Colors.ERROR)
+                    }
+                    .width(40)
+                    .height(40)
+                    .borderRadius(20)
+                    .backgroundColor('transparent')
+                    .justifyContent(FlexAlign.Center)
+                    .margin({ left: 8 })
                     .onClick(() => {
-                      this.toggleBookmark(post);
+                      this.deletePost(post);
                     })
+                  }
                 }
                 .width('100%')
-                .padding({ top: 8 })
+                .padding({ top: 4 })
               }
               .width('100%')
-              .padding(Spacing.MEDIUM)
+              .padding(18)
               .backgroundColor(Colors.SURFACE)
-              .borderRadius(12)
+              .borderRadius(16)
+              .shadow({
+                radius: 12,
+                color: 'rgba(0, 0, 0, 0.08)',
+                offsetX: 0,
+                offsetY: 4
+              })
+              .border({
+                width: 1,
+                color: 'rgba(0, 0, 0, 0.05)'
+              })
               .onClick(() => {
                 this.openPostDetail(post);
+              })
+              .animation({
+                duration: 200,
+                curve: Curve.EaseOut
               })
             })
 
@@ -768,29 +1016,6 @@ export struct Community {
     .height('100%')
     .backgroundColor(Colors.BACKGROUND)
       
-      // 发布帖子对话框
-      .bindSheet($$this.showCreateDialog, this.CreatePostDialog(), {
-        height: SheetSize.LARGE,
-        dragBar: true,
-        backgroundColor: Colors.SURFACE,
-        onDisappear: () => {
-          this.clearPostForm();
-        }
-      })
-      
-      // 帖子详情对话框
-      .bindSheet($$this.showPostDetail, this.PostDetailDialog(), {
-        height: SheetSize.LARGE,
-        dragBar: true,
-        backgroundColor: Colors.SURFACE,
-        onDisappear: () => {
-          this.selectedPost = null;
-          this.postComments = [];
-          this.newComment = '';
-          this.replyToComment = null;
-        }
-      })
-      
       // Toast提示
       if (this.showToast) {
         Toast({
@@ -808,7 +1033,7 @@ export struct Community {
   // 创建帖子对话框
   @Builder
   CreatePostDialog() {
-    Column({ space: 16 }) {
+    Column({ space: 20 }) {
       Text('发布帖子')
         .fontSize(FontSizes.LARGE)
         .fontWeight(FontWeight.Bold)
@@ -897,7 +1122,9 @@ export struct Community {
           type: ButtonType.OUTLINE,
           buttonSize: ButtonSize.MEDIUM,
           onButtonClick: () => {
-            this.showCreateDialog = false;
+            if (this.createPostDialogController) {
+              this.createPostDialogController.close();
+            }
             this.clearPostForm();
           }
         })
@@ -915,9 +1142,10 @@ export struct Community {
       }
       .width('100%')
     }
-    .padding(20)
+    .padding(24)
     .backgroundColor(Colors.SURFACE)
-    .width('100%')
+    .borderRadius(16)
+    .width('90%')
   }
 
   // 帖子详情对话框
@@ -937,7 +1165,9 @@ export struct Community {
           .fontSize(FontSizes.EXTRA_LARGE)
           .fontColor(Colors.TEXT_SECONDARY)
           .onClick(() => {
-            this.showPostDetail = false;
+            if (this.postDetailDialogController) {
+              this.postDetailDialogController.close();
+            }
           })
       }
       .width('100%')
@@ -999,10 +1229,11 @@ export struct Community {
       .scrollable(ScrollDirection.Vertical)
       .scrollBar(BarState.Auto)
       }
-      .padding(20)
+      .padding(24)
       .backgroundColor(Colors.SURFACE)
-      .width('100%')
-      .height('100%')
+      .borderRadius(16)
+      .width('95%')
+      .height('90%')
     }
   }
 

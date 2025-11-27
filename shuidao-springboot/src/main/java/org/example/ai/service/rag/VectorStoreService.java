@@ -53,8 +53,8 @@ public class VectorStoreService {
         try {
             log.info("🔍 开始添加文档: {}", resource.getFilename());
             
-            // 1. 读取文档
-            DocumentReader reader = new TextReader(resource);
+            // 1. 根据文件类型选择合适的DocumentReader
+            DocumentReader reader = createDocumentReader(resource, metadata);
             List<Document> documents = reader.get();
             log.info("  - 读取到 {} 个原始文档", documents.size());
             
@@ -396,5 +396,43 @@ public class VectorStoreService {
         } catch (Exception e) {
             return "向量存储状态：连接异常 - " + e.getMessage();
         }
+    }
+
+    /**
+     * 根据文件类型创建合适的DocumentReader
+     * 
+     * @param resource 文档资源
+     * @param metadata 元数据
+     * @return DocumentReader实例
+     */
+    private DocumentReader createDocumentReader(Resource resource, Map<String, Object> metadata) {
+        String filename = resource.getFilename();
+        if (filename == null) {
+            throw new IllegalArgumentException("文件名为空");
+        }
+        
+        String lowerFilename = filename.toLowerCase();
+        
+        // Word文档：使用WordDocumentReader
+        if (lowerFilename.endsWith(".doc") || lowerFilename.endsWith(".docx")) {
+            log.info("  - 检测到Word文档，使用WordDocumentReader");
+            return new WordDocumentReader(resource, metadata);
+        }
+        
+        // PDF文档：使用PdfDocumentReader
+        if (lowerFilename.endsWith(".pdf")) {
+            log.info("  - 检测到PDF文档，使用PdfDocumentReader");
+            return new PdfDocumentReader(resource, metadata);
+        }
+        
+        // 纯文本文档：使用TextReader
+        if (lowerFilename.endsWith(".txt") || lowerFilename.endsWith(".md")) {
+            log.info("  - 检测到文本文档，使用TextReader");
+            return new TextReader(resource);
+        }
+        
+        // 默认尝试使用TextReader
+        log.warn("  - 未识别的文件类型: {}，尝试使用TextReader", filename);
+        return new TextReader(resource);
     }
 }

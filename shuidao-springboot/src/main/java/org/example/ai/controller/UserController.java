@@ -1,12 +1,6 @@
 package org.example.ai.controller;
 
-import org.example.ai.dto.ApiResponse;
-import org.example.ai.dto.ChangePasswordRequest;
-import org.example.ai.dto.LoginRequest;
-import org.example.ai.dto.LoginResponse;
-import org.example.ai.dto.RegisterRequest;
-import org.example.ai.dto.UpdateProfileRequest;
-import org.example.ai.dto.UserVO;
+import org.example.ai.dto.*;
 import org.example.ai.service.UserService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -71,6 +65,25 @@ public class UserController {
         UserVO user = userService.register(request);
         log.info("用户注册成功: {}", request.getUsername());
         return ApiResponse.success("注册成功", user);
+    }
+
+    /**
+     * 华为账号一键登录
+     * 不需要鉴权，所有人都可以访问
+     */
+    @Operation(summary = "华为账号一键登录", 
+               description = "使用华为账号授权码登录，首次登录自动注册")
+    @SecurityRequirement(name = "")
+    @PostMapping("/huawei-login")
+    public ApiResponse<LoginResponse> huaweiAccountLogin(
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                description = "华为账号登录请求，包含授权码和用户信息",
+                required = true
+            )
+            @Validated @RequestBody HuaweiAccountLoginRequest request) {
+        LoginResponse response = userService.huaweiAccountLogin(request);
+        log.info("华为账号登录成功: OpenID={}", request.getOpenId());
+        return ApiResponse.success("登录成功", response);
     }
 
     /**

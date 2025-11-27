@@ -7,7 +7,7 @@ import image from '@ohos.multimedia.image';
 import request from '@ohos.request';
 import fs from '@ohos.file.fs';
 import { common } from '@kit.AbilityKit';
-import { User, LoginRequest, RegisterRequest, LoginResponse, UpdateProfileRequest, ChangePasswordRequest } from '../models/UserModel';
+import { User, LoginRequest, RegisterRequest, LoginResponse, UpdateProfileRequest, ChangePasswordRequest, HuaweiAccountLoginRequest } from '../models/UserModel';
 import { UserManager } from '../models/UserModel';
 import { ApiConfig } from '../config/ApiConfig';
 import { 
@@ -504,6 +504,42 @@ export class ApiService {
   }
 
   /**
+   * 华为账号登录
+   */
+  async huaweiAccountLogin(request: HuaweiAccountLoginRequest): Promise<ApiResponse<LoginResponse>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/user/huawei-login`;
+    console.info('[API] 发起华为账号登录请求:', request.openId);
+
+    try {
+      const response = await this.httpRequest<LoginResponse>(
+        url,
+        http.RequestMethod.POST,
+        request
+      );
+
+      // 登录成功后保存用户信息和token
+      if (response.success && response.data) {
+        console.info('[API] ✅ 华为账号登录成功，开始保存用户数据');
+        try {
+          await UserManager.getInstance().setLoginData(response.data.user, response.data.token);
+          console.info('[API] ✅ 华为账号用户数据和Token已保存到本地');
+        } catch (saveError) {
+          console.error('[API] ❌ 保存华为账号用户数据失败:', saveError);
+        }
+      }
+
+      return response;
+    } catch (error) {
+      console.error('[API] 华为账号登录失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('华为账号登录请求失败');
+      }
+    }
+  }
+
+  /**
    * 获取当前用户信息
    */
   async getUserInfo(): Promise<ApiResponse<User>> {
@@ -712,9 +748,20 @@ export class ApiService {
 
     } catch (error) {
       console.error('[API] AI聊天流式请求异常:', error);
+      
+      // 提取友好的错误信息
       if (error instanceof Error) {
+        // 检查是否是超时错误
+        if (error.message.includes('Timeout') || error.message.includes('超时')) {
+          throw new Error('网络连接超时');
+        }
         throw error;
       } else {
+        // 检查错误对象中的超时信息
+        const errorStr = JSON.stringify(error);
+        if (errorStr.includes('Timeout') || errorStr.includes('weakNetRecvTimeout')) {
+          throw new Error('网络连接超时');
+        }
         throw new Error('AI聊天流式请求异常');
       }
     }
@@ -888,9 +935,20 @@ export class ApiService {
 
     } catch (error) {
       console.error('[API] rcp流式请求异常:', error);
+      
+      // 提取友好的错误信息
       if (error instanceof Error) {
+        // 检查是否是超时错误
+        if (error.message.includes('Timeout') || JSON.stringify(error).includes('Timeout')) {
+          throw new Error('网络连接超时');
+        }
         throw error;
       } else {
+        // 检查错误对象中的超时信息
+        const errorStr = JSON.stringify(error);
+        if (errorStr.includes('Timeout') || errorStr.includes('weakNetRecvTimeout')) {
+          throw new Error('网络连接超时');
+        }
         throw new Error('rcp流式请求异常');
       }
     } finally {
@@ -1658,9 +1716,7 @@ export class ApiService {
     try {
       return await this.httpRequest<void>(
         url,
-        http.RequestMethod.DELETE,
-        undefined,
-        { 'userId': '1' }
+        http.RequestMethod.DELETE
       );
     } catch (error) {
       console.error('[API] 删除社区帖子失败:', error);
@@ -2603,19 +2659,25 @@ export class ApiService {
   /**
    * 保存消息到会话历史
    */
-  async saveMessageToConversation(conversationId: string, messageType: string, content: string): Promise<ApiResponse<Object>> {
+  async saveMessageToConversation(conversationId: string, messageType: string, content: string, imageUrl?: string): Promise<ApiResponse<Object>> {
     interface SaveMessageRequest {
       messageType: string;
       content: string;
+      imageUrl?: string;  // 🔥 新增：图片URL（可选）
     }
     const url = `${ApiConfig.getInstance().getBaseUrl()}/conversation/message/${conversationId}`;
-    console.info('[API] 保存消息到会话:', conversationId, '类型:', messageType);
+    console.info('[API] 保存消息到会话:', conversationId, '类型:', messageType, '图片URL:', imageUrl ? '有' : '无');
 
     try {
       const requestBody: SaveMessageRequest = {
         messageType: messageType,
         content: content
       };
+      
+      // 🔥 如果有图片URL，则添加到请求体
+      if (imageUrl) {
+        requestBody.imageUrl = imageUrl;
+      }
       
       const response = await this.httpRequest<Object>(
         url,
@@ -2648,7 +2710,13 @@ export class ApiService {
     severity: string = '中度'
   ): Promise<SaveDetectionResult> {
     const baseUrl = `${ApiConfig.getInstance().getBaseUrl()}/detection-records/save`;
-    console.info('[API] 保存检测记录，病害:', diseaseName, '置信度:', confidence);
+    console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.info('[API] 🔥 saveDetectionRecord 方法被调用');
+    console.info('[API] 🔍 病害名称:', diseaseName);
+    console.info('[API] 🔍 置信度:', confidence);
+    console.info('[API] 🔍 严重程度:', severity);
+    console.info('[API] 🔍 检测ID:', detectionId);
+    console.info('[API] 🔍 图片URI:', imageUri);
 
     try {
       // 1. 参考检测接口的方式：先复制文件到临时目录，再读取
@@ -2684,7 +2752,7 @@ export class ApiService {
       const fileHeaderHex = Array.from(testBytes).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
       console.info('[API] 🔍 文件头(前10字节):', fileHeaderHex);
       
-      // 检查图片类型
+      // 检查图片类型（仅用于日志输出，不影响上传）
       const firstByte = testBytes[0];
       const secondByte = testBytes[1];
       let imageType = 'unknown';
@@ -2697,11 +2765,12 @@ export class ApiService {
       }
       console.info('[API] 🔍 检测到图片类型:', imageType);
       
+      // 注意：不再强制检查格式，因为：
+      // 1. Python推理服务已经成功处理了图片（检测结果已出）
+      // 2. 用户从相册选择的必定是有效图片
+      // 3. MinIO可以接受任何格式的文件
       if (imageType === 'unknown') {
-        console.error('[API] ❌ 错误：无法识别的图片格式！');
-        // 删除临时文件
-        try { fs.unlinkSync(tempPath); } catch (e) {}
-        throw new Error('无法识别的图片格式');
+        console.warn('[API] ⚠️ 未识别的标准图片格式，但继续上传（可能是特殊编码的图片）');
       }
       
       // 转换为Base64
@@ -2949,4 +3018,98 @@ export class ApiService {
       throw new Error(error instanceof Error ? error.message : '上传图片失败');
     }
   }
+
+  /**
+   * 获取最近的检测记录
+   * @param limit 获取数量，默认3条
+   */
+  async getRecentDetections(limit: number = 3): Promise<ApiResponse<Array<Object>>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/detection-records/recent?limit=${limit}`;
+    console.info('[API] 获取最近检测记录，数量:', limit);
+
+    try {
+      return await this.httpRequest<Array<Object>>(
+        url,
+        http.RequestMethod.GET
+      );
+    } catch (error) {
+      console.error('[API] 获取最近检测记录失败:', error);
+      throw new Error(error instanceof Error ? error.message : '获取检测记录失败');
+    }
+  }
+
+  // ===================
+  // 应用管理相关API
+  // ===================
+
+  /**
+   * 检查应用更新
+   * @param currentVersion 当前版本号
+   * @param currentVersionCode 当前版本代码
+   */
+  async checkUpdate(currentVersion?: string, currentVersionCode?: number): Promise<ApiResponse<AppVersionInfo>> {
+    let url = `${ApiConfig.getInstance().getBaseUrl()}/app/check-update`;
+    
+    // 添加查询参数
+    const params: string[] = [];
+    if (currentVersion) {
+      params.push(`currentVersion=${encodeURIComponent(currentVersion)}`);
+    }
+    if (currentVersionCode !== undefined) {
+      params.push(`currentVersionCode=${currentVersionCode}`);
+    }
+    if (params.length > 0) {
+      url += '?' + params.join('&');
+    }
+    
+    console.info('[API] 检查应用更新，当前版本:', currentVersion, '版本代码:', currentVersionCode);
+
+    try {
+      return await this.httpRequest<AppVersionInfo>(
+        url,
+        http.RequestMethod.GET
+      );
+    } catch (error) {
+      console.error('[API] 检查更新失败:', error);
+      throw new Error(error instanceof Error ? error.message : '检查更新失败');
+    }
+  }
+
+  /**
+   * 获取版本更新日志
+   * @param version 版本号
+   */
+  async getChangeLog(version?: string): Promise<ApiResponse<string>> {
+    let url = `${ApiConfig.getInstance().getBaseUrl()}/app/changelog`;
+    if (version) {
+      url += `?version=${encodeURIComponent(version)}`;
+    }
+    
+    console.info('[API] 获取更新日志，版本:', version);
+
+    try {
+      return await this.httpRequest<string>(
+        url,
+        http.RequestMethod.GET
+      );
+    } catch (error) {
+      console.error('[API] 获取更新日志失败:', error);
+      throw new Error(error instanceof Error ? error.message : '获取更新日志失败');
+    }
+  }
+}
+
+// 应用版本信息接口
+export interface AppVersionInfo {
+  versionName: string;
+  versionCode: number;
+  needUpdate: boolean;
+  forceUpdate: boolean;
+  updateTitle: string;
+  updateDescription: string;
+  downloadUrl?: string;
+  appGalleryUrl?: string;
+  updateTime?: string;
+  fileSize?: number;
+  changeLog?: string;
 }
