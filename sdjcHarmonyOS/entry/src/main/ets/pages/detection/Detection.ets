@@ -24,6 +24,8 @@ import { ConversationSelectorDialog, ConversationItem } from '../../components/d
 import { ConversationSideBar } from '../../components/detection/ConversationSideBar';
 import { ParticleBackground } from '../../components/common/ParticleBackground';
 import { FallingLeavesEffect } from '../../components/common/FallingLeavesEffect';
+import { ShareDetectionData } from '../../models/CommunityModel';
+import router from '@ohos.router';
 
 // AI聊天API响应接口
 interface ChatAPIResponse {
@@ -126,6 +128,9 @@ export struct Detection {
   // 图片预览状态
   @State showImagePreview: boolean = false;
   @State previewImageUrl: string = '';
+  
+  // 分享状态映射：记录已分享的图片URL
+  @State sharedImageUrls: Set<string> = new Set();
 
   // private inferenceService = CloudInferenceService.getInstance();  // 已删除，改用 ApiService
   private apiService = ApiService.getInstance();
@@ -1342,28 +1347,26 @@ export struct Detection {
     try {
       console.info('[Detection] 用户请求停止AI响应');
       
-      // 调用ApiService取消流式请求
-      const cancelled = this.apiService.cancelStreamingRequest();
+      // 🔥 立即更新UI状态，不等待后端响应
+      this.isAiTyping = false;
       
-      if (cancelled) {
-        // 移除加载消息
-        this.chatMessages = this.chatMessages.filter(msg => !msg.isLoading);
-        
-        // 添加停止提示消息
-        const stopMessage: ChatMessage = {
-          id: this.generateMessageId(),
-          type: MessageType.AI,
-          content: '⏹️ AI响应已停止',
-          timestamp: Date.now()
-        };
-        this.chatMessages.push(stopMessage);
-        
-        this.isAiTyping = false;
-        this.showToastMessage('AI响应已停止', ToastType.INFO);
-        console.info('[Detection] AI响应已成功停止');
-      } else {
-        this.showToastMessage('无法停止AI响应', ToastType.WARNING);
-      }
+      // 移除加载消息
+      this.chatMessages = this.chatMessages.filter(msg => !msg.isLoading);
+      
+      // 调用ApiService取消流式请求
+      this.apiService.cancelStreamingRequest();
+      
+      // 🔥 立即添加"已打断"提示消息
+      const stopMessage: ChatMessage = {
+        id: this.generateMessageId(),
+        type: MessageType.SYSTEM,
+        content: '⏹️ 已打断',
+        timestamp: Date.now()
+      };
+      this.chatMessages.push(stopMessage);
+      
+      this.showToastMessage('已打断', ToastType.INFO);
+      console.info('[Detection] AI响应已打断，后续数据将被忽略');
     } catch (error) {
       console.error('[Detection] 停止AI响应失败:', JSON.stringify(error));
       this.showToastMessage('停止失败', ToastType.ERROR);
@@ -1524,18 +1527,15 @@ export struct Detection {
       
       // 输入区域
       Row({ space: 8 }) {
-        // +按钮 - 选择图片
-        Text('+')
-          .fontSize(28)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Colors.PRIMARY)
+        // 选择图片按钮
+        Image($r('app.media.Image'))
           .width(40)
           .height(40)
-          .textAlign(TextAlign.Center)
+          .fillColor(Colors.PRIMARY)
           .backgroundColor(Colors.PRIMARY_LIGHT)
           .borderRadius(20)
           .onClick(() => {
-            console.info('[Detection] 点击+按钮，选择图片');
+            console.info('[Detection] 点击选择图片按钮');
             this.selectImageInConversation();
           })
 
@@ -1561,25 +1561,19 @@ export struct Detection {
 
         // AI正在输入时显示停止按钮，否则显示发送按钮
         if (this.isAiTyping) {
-          CustomButton({
-            text: '停止',
-            type: ButtonType.OUTLINE,
-            buttonSize: ButtonSize.SMALL,
-            onButtonClick: () => {
+          Image($r('app.media.Stop'))
+            .width(40)
+            .height(40)
+            .onClick(() => {
               this.stopAIResponse();
-            }
-          })
-          .width(60)
+            })
         } else {
-          CustomButton({
-            text: '发送',
-            type: ButtonType.PRIMARY,
-            buttonSize: ButtonSize.SMALL,
-            onButtonClick: () => {
+          Image($r('app.media.Send'))
+            .width(40)
+            .height(40)
+            .onClick(() => {
               this.sendMessageToAI(this.userInput);
-            }
-          })
-          .width(60)
+            })
         }
             }
             .width('100%')
@@ -1754,6 +1748,46 @@ export struct Detection {
     return (percent / 100) * 45;
   }
 
+  /**
+   * 分享检测结果到社区
+   */
+  private shareToCommunity(imageUrl: string, detectionResult: string) {
+    console.info('[Detection] 🌟 分享到社区，图片URL:', imageUrl);
+    
+    // 提取病害名称列表
+    const diseases = this.extractDiseases(detectionResult);
+    const diseaseNames = diseases.map(d => d.name);
+    
+    console.info('[Detection] 提取的病害:', JSON.stringify(diseaseNames));
+    
+    // 创建分享数据
+    const shareData: ShareDetectionData = {
+      imageUrl: imageUrl,
+      detectionResult: detectionResult,
+      diseases: diseaseNames,
+      timestamp: Date.now()
+    };
+    
+    // 使用AppStorage存储分享数据（跨Tab传递）
+    AppStorage.setOrCreate('shareDetectionData', shareData);
+    
+    // 标记该图片已分享
+    this.sharedImageUrls.add(imageUrl);
+    
+    // 显示提示
+    this.showToastMessage('正在跳转到社区发布...', ToastType.INFO);
+    
+    console.info('[Detection] 分享数据已保存到AppStorage');
+    
+    // 延迟一下确保数据保存成功，然后通过父组件通知切换Tab
+    setTimeout(() => {
+      // 注意：这里需要父组件MainTabs配合实现Tab切换
+      // 暂时使用事件机制或者回调来通知父组件切换
+      AppStorage.setOrCreate('switchToCommunityTab', Date.now());
+      console.info('[Detection] 已发送切换社区Tab的信号');
+    }, 300);
+  }
+
   @Builder
   MessageBubble(message: ChatMessage) {
     // 🔥 重新设计的聊天气泡
@@ -1828,13 +1862,32 @@ export struct Detection {
           if (message.type === MessageType.SYSTEM) {
             // 系统消息：图片 + 检测结果
             if (message.imageUrl) {
-              Image(message.imageUrl)
+              // 图片和分享按钮容器（按钮在图片外右下角）
+              Column() {
+                // 图片
+                Image(message.imageUrl)
+                  .width('100%')
+                  .aspectRatio(1.6)
+                  .objectFit(ImageFit.Cover)
+                  .borderRadius(8)
+                  .onClick(() => this.previewImage(message.imageUrl!))
+                
+                // 分享按钮（在图片外部右下角）
+                Row() {
+                  Blank()
+                  Image(this.sharedImageUrls.has(message.imageUrl) ? 
+                    $r('app.media.Shared') : $r('app.media.Unshared'))
+                    .width(36)
+                    .height(36)
+                    .onClick(() => {
+                      this.shareToCommunity(message.imageUrl!, message.content);
+                    })
+                }
                 .width('100%')
-                .aspectRatio(1.6)
-                .objectFit(ImageFit.Cover)
-                .borderRadius(8)
-                .onClick(() => this.previewImage(message.imageUrl!))
-                .margin({ bottom: 8 })
+                .margin({ top: 4 })
+              }
+              .width('100%')
+              .margin({ bottom: 8 })
             }
             
             // 检测结果文本

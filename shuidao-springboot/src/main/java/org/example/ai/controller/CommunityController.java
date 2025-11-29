@@ -60,15 +60,16 @@ public class CommunityController {
             @Parameter(description = "每页数量", example = "20") @RequestParam(defaultValue = "20") /* @Min(1) */ int size,
             @Parameter(description = "帖子类型", example = "经验分享") @RequestParam(required = false) String type,
             @Parameter(description = "搜索关键字") @RequestParam(required = false) String keyword,
+            @Parameter(description = "地区筛选", example = "湖南省") @RequestParam(required = false) String location,
             @Parameter(description = "排序方式", example = "latest") @RequestParam(defaultValue = "latest") String orderBy) {
         
         // 🔥 从 SaToken 获取当前登录用户ID
         Long userId = StpUtil.getLoginIdAsLong();
-        log.info("分页查询帖子列表，用户ID: {}, 页码: {}, 大小: {}, 类型: {}, 关键词: {}, 排序: {}", 
-                userId, page, size, type, keyword, orderBy);
+        log.info("分页查询帖子列表，用户ID: {}, 页码: {}, 大小: {}, 类型: {}, 关键词: {}, 地区: {}, 排序: {}", 
+                userId, page, size, type, keyword, location, orderBy);
 
         try {
-            CommunityPostPageResult result = communityService.getPostsPage(userId, type, keyword, orderBy, page, size);
+            CommunityPostPageResult result = communityService.getPostsPage(userId, type, keyword, location, orderBy, page, size);
             return ApiResponse.success(result);
         } catch (Exception e) {
             log.error("查询帖子列表失败", e);
@@ -452,6 +453,26 @@ public class CommunityController {
         } catch (Exception e) {
             log.error("设置帖子可见性失败", e);
             return ApiResponse.error("操作失败：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取当前位置信息
+     */
+    @Operation(summary = "获取当前位置", 
+               description = "获取用户当前位置信息，支持前端GPS定位和后端IP定位")
+    @GetMapping("/location")
+    public ApiResponse<String> getCurrentLocation(
+            @Parameter(description = "前端GPS定位结果") @RequestParam(required = false) String gpsLocation) {
+        
+        log.info("获取当前位置，GPS定位: {}", gpsLocation);
+
+        try {
+            String location = communityService.determineUserLocation(gpsLocation);
+            return ApiResponse.success(location);
+        } catch (Exception e) {
+            log.error("获取位置信息失败", e);
+            return ApiResponse.error("获取位置信息失败：" + e.getMessage());
         }
     }
 

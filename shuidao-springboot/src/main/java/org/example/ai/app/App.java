@@ -22,16 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class App {
 
-    // 诊断专用ChatClient（不带记忆）
-    private final ChatClient diagnosisChatClient;
-    
-    // 对话专用ChatClient（带记忆和RAG）
-    private final ChatClient conversationChatClient;
-    
-    // 病虫害诊断专用RAG ChatClient（带RAG增强）
-    private final ChatClient diagnosisRagChatClient;
-    
-    // 流式响应专用ChatClient（输出用户友好文本）
+    // 流式响应专用ChatClient（用于病虫害诊断）
     private final ChatClient streamChatClient;
     
     // 聊天记忆管理
@@ -61,16 +52,10 @@ public class App {
     /**
      * 构造函数，注入配置的ChatClient实例
      */
-    public App(@Qualifier("diagnosisChatClient") ChatClient diagnosisChatClient,
-               @Qualifier("conversationChatClient") ChatClient conversationChatClient,
-               @Qualifier("diagnosisRagChatClient") ChatClient diagnosisRagChatClient,
-               @Qualifier("streamChatClient") ChatClient streamChatClient,
+    public App(@Qualifier("streamChatClient") ChatClient streamChatClient,
                ChatMemory chatMemory,
                ManualRAGService manualRAGService,
                ContextEnhancementService contextEnhancementService) {
-        this.diagnosisChatClient = diagnosisChatClient;
-        this.conversationChatClient = conversationChatClient;
-        this.diagnosisRagChatClient = diagnosisRagChatClient;
         this.streamChatClient = streamChatClient;
         this.chatMemory = chatMemory;
         this.manualRAGService = manualRAGService;
@@ -80,7 +65,7 @@ public class App {
         this.diagnosisConverter = new BeanOutputConverter<>(DiagnosisResponse.class);
         this.chatConverter = new BeanOutputConverter<>(org.example.ai.dto.ChatResponse.class);
         
-        log.info("AI应用初始化完成 - 诊断、对话、流式和RAG增强ChatClient已配置，结构化输出转换器已初始化");
+        log.info("AI应用初始化完成 - 流式响应ChatClient已配置，结构化输出转换器已初始化");
     }
 
 
@@ -127,7 +112,7 @@ public class App {
                     finalMessage = manualRAGService.enhanceChatMessageWithRAG(enhancedQuestion);
                 }
                 
-                // 使用流式专用ChatClient（输出用户友好文本），带记忆功能
+                // 使用流式响应ChatClient（病虫害诊断），带记忆功能
                 streamChatClient
                         .prompt()
                         .user(finalMessage)
@@ -196,7 +181,7 @@ public class App {
                 // 1. 使用手动RAG服务增强消息
                 String enhancedMessage = manualRAGService.enhanceDiagnosisMessageWithRAG(message);
                 
-                // 2. 使用流式专用ChatClient（输出用户友好文本），不带记忆
+                // 2. 使用流式响应ChatClient（病虫害诊断），不带记忆
                 // 注意：这里不传conversationId，所以不使用记忆功能
                 streamChatClient
                         .prompt()
@@ -244,69 +229,4 @@ public class App {
         });
     }
 
-    /**
-     * 带记忆的聊天对话（真正的流式响应）
-     * 
-     * @param message 用户提问内容
-     * @param conversationId 会话ID，用于区分不同的对话线程
-     * @return Flux流式响应
-     */
-    public reactor.core.publisher.Flux<String> chatWithMemoryStream(String message, String conversationId) {
-        log.info("开始AI聊天流式对话，会话ID: {}, 消息: {}", conversationId, message);
-        
-        return reactor.core.publisher.Flux.create(fluxSink -> {
-            try {
-                fluxSink.next("{\"type\":\"start\",\"content\":\"🤖 AI助手正在思考...\"}");
-                fluxSink.next("{\"type\":\"progress\",\"content\":\"💭 正在查阅聊天记录...\"}");
-                
-                // 1. 使用手动RAG服务增强消息
-                String ragEnhancedMessage = manualRAGService.enhanceChatMessageWithRAG(message);
-                
-                // 2. 使用流式专用ChatClient（输出用户友好文本），带记忆功能
-                streamChatClient
-                        .prompt()
-                        .user(ragEnhancedMessage)
-                        .toolCallbacks(toolCallbackProvider)
-                        .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId))
-                        .stream()
-                        .chatResponse()
-                        .subscribe(
-                            chatResponse -> {
-                                String content = chatResponse.getResult().getOutput().getText();
-                                if (content != null && !content.isEmpty()) {
-                                    try {
-                                        String escapedContent = content
-                                            .replace("\\", "\\\\")
-                                            .replace("\"", "\\\"")
-                                            .replace("\n", "\\n")
-                                            .replace("\r", "\\r")
-                                            .replace("\t", "\\t");
-                                        
-                                        String jsonData = String.format("{\"type\":\"delta\",\"content\":\"%s\"}", escapedContent);
-                                        fluxSink.next(jsonData);
-                                    } catch (Exception e) {
-                                        log.error("发送流式chunk异常", e);
-                                    }
-                                }
-                            },
-                            error -> {
-                                log.error("AI聊天流式对话异常，会话ID: {}", conversationId, error);
-                                String errorMsg = error.getMessage() != null ? error.getMessage() : "AI助手服务异常";
-                                fluxSink.next("{\"type\":\"error\",\"content\":\"❌ " + errorMsg + "\"}");
-                                fluxSink.error(error);
-                            },
-                            () -> {
-                                fluxSink.next("{\"type\":\"complete\",\"content\":\"✅ AI回复完成\"}");
-                                fluxSink.complete();
-                                log.info("AI聊天流式对话完成，会话ID: {}", conversationId);
-                            }
-                        );
-                        
-            } catch (Exception e) {
-                log.error("AI聊天流式对话启动失败，会话ID: {}", conversationId, e);
-                fluxSink.next("{\"type\":\"error\",\"content\":\"❌ AI助手服务启动失败\"}");
-                fluxSink.error(e);
-            }
-        });
-    }
 }

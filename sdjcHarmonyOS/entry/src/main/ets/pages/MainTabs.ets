@@ -29,6 +29,12 @@ struct MainTabs {
   
   // 检测页面的相册触发回调
   private detectionSelectImageCallback?: () => void;
+  
+  // 社区页面打开发布框回调
+  private communityOpenPublishCallback?: () => void;
+  
+  // 监听切换到社区Tab的信号
+  @StorageLink('switchToCommunityTab') switchToCommunitySignal: number = 0;
 
   // Tab配置
   private tabsData: TabItem[] = [
@@ -62,6 +68,9 @@ struct MainTabs {
   // 标记是否需要在切换到检测Tab时自动打开相册
   private shouldOpenGalleryOnSwitch: boolean = false;
   
+  // 标记是否需要在切换到社区Tab时自动打开发布框
+  private shouldOpenPublishOnSwitch: boolean = false;
+  
   // 切换到检测页并自动打开相册
   private switchToDetectionAndOpenGallery = () => {
     console.info('[MainTabs] 切换到检测页并打开相册');
@@ -73,6 +82,9 @@ struct MainTabs {
     this.tabsController.changeIndex(1);
     console.info('[MainTabs] 已调用changeIndex(1)切换到检测页');
   }
+  
+  // 监听切换到社区Tab的信号
+  private lastSwitchSignal: number = 0;
   
   // 处理Tab切换完成后的操作
   private handleTabSwitchComplete(index: number) {
@@ -93,6 +105,40 @@ struct MainTabs {
         }
       }, 800);  // 增加延迟时间确保组件初始化
     }
+    
+    // 如果是切换到社区Tab且需要打开发布框
+    if (index === 3 && this.shouldOpenPublishOnSwitch) {
+      this.shouldOpenPublishOnSwitch = false;
+      
+      console.info('[MainTabs] 延迟触发打开发布框');
+      setTimeout(() => {
+        if (this.communityOpenPublishCallback) {
+          console.info('[MainTabs] 触发打开发布框');
+          this.communityOpenPublishCallback();
+        } else {
+          console.error('[MainTabs] 发布框回调未注册');
+        }
+      }, 500);
+    }
+  }
+  
+  // 组件初始化
+  aboutToAppear() {
+    // 使用定时器检查切换信号（每100ms检查一次）
+    setInterval(() => {
+      const switchSignal = AppStorage.get<number>('switchToCommunityTab');
+      if (switchSignal && switchSignal > 0 && switchSignal !== this.lastSwitchSignal) {
+        this.lastSwitchSignal = switchSignal;
+        console.info('[MainTabs] 收到切换到社区Tab信号:', switchSignal);
+        
+        // 设置标志
+        this.shouldOpenPublishOnSwitch = true;
+        
+        // 切换到社区Tab（索引为3）
+        this.tabsController.changeIndex(3);
+        console.info('[MainTabs] 已切换到社区Tab');
+      }
+    }, 100);
   }
 
   // 手动触发当前Tab页面的刷新
@@ -215,6 +261,10 @@ struct MainTabs {
             Community({ 
               registerRefresh: (callback: () => Promise<void>) => {
                 this.communityRefreshCallback = callback;
+              },
+              onRegisterOpenPublish: (callback: () => void) => {
+                this.communityOpenPublishCallback = callback;
+                console.info('[MainTabs] Community发布框回调已注册');
               }
             })
           }

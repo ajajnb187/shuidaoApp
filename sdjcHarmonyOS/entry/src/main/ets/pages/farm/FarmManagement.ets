@@ -17,10 +17,16 @@ import {
 import { Colors, FontSizes, Spacing, BusinessConstants, ActivityTypeConfig } from '../../constants/AppConstants';
 import { CustomButton, ButtonType, ButtonSize } from '../../components/common/CustomButton';
 import { DateUtils, NumberUtils } from '../../utils/CommonUtils';
-import { ApiService } from '../../services/ApiService';
+import { ApiService, TreatmentFavoriteRequest, RecommendedPesticideRequest } from '../../services/ApiService';
 import { ApiConfig } from '../../config/ApiConfig';
 import { Toast, ToastType } from '../../components/common/Toast';
 import { ReminderService } from '../../services/ReminderService';
+
+// Tab项接口定义
+interface TabItem {
+  name: string;
+  icon: string;
+}
 
 @Component
 export struct FarmManagement {
@@ -41,7 +47,10 @@ export struct FarmManagement {
   @State recommendSummary: string = ''; // 推荐总结
   @State isRecommending: boolean = false; // 是否正在推荐
   @State selectedPesticide: AIRecommendedPesticide | null = null; // 选中查看详情的农药
-  @State showPesticideDetail: boolean = false; // 是否显示农药详情
+  @State showPesticideDetail: boolean = false;  // 是否显示农药详情
+  @State isSavingFavorite: boolean = false; // 是否正在保存收藏
+  @State currentFavoriteId: number | null = null; // 当前推荐方案的收藏ID
+  @State isFavorited: boolean = false; // 当前推荐方案是否已收藏
   
   // 农药列表相关（完整农药库）
   @State pesticideList: Pesticide[] = []; // 农药列表
@@ -209,7 +218,52 @@ export struct FarmManagement {
   }
   
 
-  // 显示提示消息
+  // 取消治疗措施收藏
+  private async removeTreatmentFavorite() {
+    if (!this.currentFavoriteId) {
+      this.showToastMessage('没有找到收藏记录', ToastType.WARNING);
+      return;
+    }
+
+    this.isSavingFavorite = true;
+
+    try {
+      console.info('🗑️ 开始取消治疗措施收藏');
+      
+      // 调用API删除收藏
+      const response = await this.apiService.deleteTreatmentFavorite(this.currentFavoriteId.toString());
+      
+      if (response.success) {
+        console.info('✅ 治疗措施收藏取消成功');
+        this.showToastMessage('已取消收藏', ToastType.SUCCESS);
+        
+        // 更新收藏状态
+        this.isFavorited = false;
+        this.currentFavoriteId = null;
+      } else {
+        console.error('❌ 治疗措施收藏取消失败:', response.message);
+        this.showToastMessage('取消收藏失败，请重试', ToastType.ERROR);
+        // 如果取消失败，可能是收藏已经不存在，重置状态
+        this.isFavorited = false;
+        this.currentFavoriteId = null;
+      }
+    } catch (error) {
+      console.error('❌ 取消治疗措施收藏异常:', JSON.stringify(error));
+      const errorMsg = error instanceof Error ? error.message : '未知错误';
+      this.showToastMessage(`取消收藏失败: ${errorMsg}`, ToastType.ERROR);
+    } finally {
+      this.isSavingFavorite = false;
+    }
+  }
+
+  // 重置收藏状态（当获取新的AI推荐时调用）
+  private resetFavoriteState() {
+    this.isFavorited = false;
+    this.currentFavoriteId = null;
+    this.isSavingFavorite = false;
+  }
+
+  // 显示Toast消息
   private showToastMessage(message: string, type: ToastType = ToastType.INFO) {
     this.toastMessage = message;
     this.toastType = type;
@@ -958,37 +1012,45 @@ export struct FarmManagement {
 
             // 操作按钮
             Row({ space: 8 }) {
-              CustomButton({
-                text: '编辑',
-                type: ButtonType.OUTLINE,
-                buttonSize: ButtonSize.SMALL,
-                onButtonClick: () => {
-                  this.editFarmActivity(activity);
-                }
-              })
+              Row() {
+                Image($r('app.media.Edit'))
+                  .width(24)
+                  .height(24)
+                  .fillColor(Colors.PRIMARY)
+                  .onClick(() => {
+                    this.editFarmActivity(activity);
+                  })
+              }
+              .width(60)
+              .height(32)
+              .justifyContent(FlexAlign.Center)
               .layoutWeight(1)
 
-              CustomButton({
-                text: '删除',
-                type: ButtonType.OUTLINE,
-                buttonSize: ButtonSize.SMALL,
-                onButtonClick: () => {
-                  AlertDialog.show({
-                    title: '确认删除',
-                    message: `确定要删除农事活动"${activity.title}"吗？`,
-                    primaryButton: {
-                      value: '删除',
-                      action: () => {
-                        this.deleteFarmActivity(activity);
+              Row() {
+                Image($r('app.media.delete'))
+                  .width(24)
+                  .height(24)
+                  .fillColor(Colors.ERROR)
+                  .onClick(() => {
+                    AlertDialog.show({
+                      title: '确认删除',
+                      message: `确定要删除农事活动“${activity.title}”吗？`,
+                      primaryButton: {
+                        value: '删除',
+                        action: () => {
+                          this.deleteFarmActivity(activity);
+                        }
+                      },
+                      secondaryButton: {
+                        value: '取消',
+                        action: () => {}
                       }
-                    },
-                    secondaryButton: {
-                      value: '取消',
-                      action: () => {}
-                    }
-                  });
-                }
-              })
+                    });
+                  })
+              }
+              .width(60)
+              .height(32)
+              .justifyContent(FlexAlign.Center)
               .layoutWeight(1)
 
               Text(activity.completed ? '✅ 已完成' : '⏳ 进行中')
@@ -1391,7 +1453,7 @@ export struct FarmManagement {
           Row({ space: 8 }) {
             if (this.currentTab === 0) {
               CustomButton({
-                text: '+ 添加活动',
+                text: '📝 添加活动',
                 type: ButtonType.PRIMARY,
                 buttonSize: ButtonSize.MEDIUM,
                 onButtonClick: () => {
@@ -1408,17 +1470,26 @@ export struct FarmManagement {
 
         // Tab选择器
         Row() {
-          ForEach(['活动记录', '日历视图', '成本管理'], (tabName: string, index: number) => {
-            Text(tabName)
-              .fontSize(FontSizes.NORMAL)
-              .fontColor(this.currentTab === index ? Colors.PRIMARY : Colors.TEXT_SECONDARY)
-              .fontWeight(this.currentTab === index ? FontWeight.Medium : FontWeight.Normal)
-              .padding({ left: 16, right: 16, top: 8, bottom: 8 })
-              .backgroundColor(this.currentTab === index ? Colors.PRIMARY + '20' : 'transparent')
-              .borderRadius(20)
-              .onClick(() => {
-                this.currentTab = index;
-              })
+          ForEach([
+            { name: '消息提醒', icon: '🔔' },
+            { name: '日历视图', icon: '📅' },
+            { name: '成本管理', icon: '💰' }
+          ], (tab: TabItem, index: number) => {
+            Row({ space: 6 }) {
+              Text(tab.icon)
+                .fontSize(16)
+              
+              Text(tab.name)
+                .fontSize(FontSizes.NORMAL)
+                .fontColor(this.currentTab === index ? Colors.PRIMARY : Colors.TEXT_SECONDARY)
+                .fontWeight(this.currentTab === index ? FontWeight.Medium : FontWeight.Normal)
+            }
+            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+            .backgroundColor(this.currentTab === index ? Colors.PRIMARY + '20' : 'transparent')
+            .borderRadius(20)
+            .onClick(() => {
+              this.currentTab = index;
+            })
           })
         }
         .width('100%')
@@ -2066,16 +2137,104 @@ export struct FarmManagement {
     return this.selectedDate === dateStr;
   }
 
+  // =================== 治疗措施收藏相关方法 ===================
+
+  /**
+   * 保存治疗措施收藏
+   */
+  private async saveTreatmentFavorite() {
+    if (this.isSavingFavorite) {
+      return;
+    }
+
+    // 验证必要数据
+    if (!this.diseaseInput.trim()) {
+      this.showToastMessage('请输入病虫害名称', ToastType.WARNING);
+      return;
+    }
+
+    if (!this.fieldAreaInput.trim()) {
+      this.showToastMessage('请输入农田面积', ToastType.WARNING);
+      return;
+    }
+
+    if (this.recommendedPesticides.length === 0) {
+      this.showToastMessage('没有AI推荐数据可收藏', ToastType.WARNING);
+      return;
+    }
+
+    this.isSavingFavorite = true;
+
+    try {
+      console.info('🔖 开始保存治疗措施收藏');
+      
+      // 计算总成本
+      const totalCost = this.recommendedPesticides.reduce((sum, pesticide) => sum + pesticide.totalCost, 0);
+
+      // 构造收藏请求数据
+      const favoriteRequest: TreatmentFavoriteRequest = {
+        diseaseName: this.diseaseInput.trim(),
+        fieldArea: parseFloat(this.fieldAreaInput),
+        budget: this.budgetInput.trim() ? parseFloat(this.budgetInput) : undefined,
+        pesticides: this.recommendedPesticides.map((pesticide): RecommendedPesticideRequest => ({
+          name: pesticide.name,
+          type: pesticide.type || '',
+          dosage: pesticide.dosage || '',
+          price: pesticide.costPerMu || 0,
+          totalPrice: pesticide.totalCost || 0,
+          usage: pesticide.usage || '',
+          precautions: pesticide.safetyNote || '',
+          effectiveness: pesticide.reason || ''
+        })),
+        combinationAdvice: this.combinationAdvice,
+        recommendSummary: this.recommendSummary,
+        totalCost: totalCost
+      };
+
+      // 调用API保存收藏
+      const response = await this.apiService.addTreatmentFavorite(favoriteRequest);
+      
+      if (response.success) {
+        console.info('✅ 治疗措施收藏保存成功');
+        this.showToastMessage('收藏成功！', ToastType.SUCCESS);
+        
+        // 更新收藏状态，使用后端返回的真实收藏ID
+        this.isFavorited = true;
+        this.currentFavoriteId = response.data !== undefined && response.data !== null ? Number(response.data) : null; // 安全转换为number类型
+      } else {
+        console.error('❌ 治疗措施收藏保存失败:', response.message);
+        this.showToastMessage(response.message || '收藏失败', ToastType.ERROR);
+      }
+    } catch (error) {
+      console.error('❌ 治疗措施收藏异常:', JSON.stringify(error));
+      const errorMsg = error instanceof Error ? error.message : '未知错误';
+      this.showToastMessage(`收藏失败: ${errorMsg}`, ToastType.ERROR);
+    } finally {
+      this.isSavingFavorite = false;
+    }
+  }
+
   // =================== 农药推荐相关方法 ===================
 
   /**
    * 取消AI推荐
    */
   private cancelAIRecommend() {
-    this.apiService.cancelAIRecommend();
+    console.info('🛑 用户请求中断AI推荐');
+    
+    // 🔥 立即更新UI状态
     this.isRecommending = false;
-    this.showToastMessage('已取消AI分析', ToastType.INFO);
-    console.info('🛑 用户取消AI推荐');
+    
+    // 调用ApiService取消请求
+    this.apiService.cancelAIRecommend();
+    
+    // 🔥 清空推荐结果，显示"已打断"提示
+    this.recommendedPesticides = [];
+    this.combinationAdvice = '';
+    this.recommendSummary = '⏹️ 已打断';
+    
+    this.showToastMessage('已打断', ToastType.INFO);
+    console.info('✅ AI推荐已打断，后续响应将被忽略');
   }
 
   /**
@@ -2086,6 +2245,9 @@ export struct FarmManagement {
       this.showToastMessage('请输入病虫害名称和农田面积', ToastType.WARNING);
       return;
     }
+
+    // 重置收藏状态
+    this.resetFavoriteState();
 
     const fieldArea = parseFloat(this.fieldAreaInput);
     if (isNaN(fieldArea) || fieldArea <= 0) {
@@ -2117,6 +2279,12 @@ export struct FarmManagement {
         budget
       );
 
+      // 🔥 检查是否已被用户中断，如果已中断则不再处理响应
+      if (!this.isRecommending) {
+        console.info('⏹️ AI推荐已被用户中断，忽略响应结果');
+        return;
+      }
+
       if (result.success && result.pesticides && result.pesticides.length > 0) {
         this.recommendedPesticides = result.pesticides;
         this.combinationAdvice = result.combination || '';
@@ -2128,11 +2296,20 @@ export struct FarmManagement {
         console.error('❌ AI推荐失败:', result.message);
       }
     } catch (error) {
+      // 🔥 检查是否已被用户中断
+      if (!this.isRecommending) {
+        console.info('⏹️ AI推荐已被用户中断，忽略错误处理');
+        return;
+      }
+      
       console.error('❌ AI推荐异常:', JSON.stringify(error));
       const errorMsg = error instanceof Error ? error.message : '未知错误';
       this.showToastMessage(`请求失败: ${errorMsg}`, ToastType.ERROR);
     } finally {
-      this.isRecommending = false;
+      // 只有在没有被中断的情况下才重置状态
+      if (this.isRecommending) {
+        this.isRecommending = false;
+      }
     }
   }
 
@@ -2551,47 +2728,88 @@ export struct FarmManagement {
         }
         .width('100%')
 
-        // 操作按钮行
-        Row({ space: 12 }) {
-          // 清空按钮
-          CustomButton({
-            text: '清空',
-            type: ButtonType.OUTLINE,
-            buttonSize: ButtonSize.MEDIUM,
-            onButtonClick: () => {
-              this.clearRecommendForm();
+        // 操作按钮行 - 重新设计，简洁美观
+        if (this.isRecommending) {
+          // AI分析中：只显示中断按钮
+          Row({ space: 12 }) {
+            Row({ space: 8 }) {
+              Image($r('app.media.Stop'))
+                .width(24)
+                .height(24)
+                .fillColor(Colors.ERROR)
+              Text('中断')
+                .fontSize(FontSizes.NORMAL)
+                .fontColor(Colors.ERROR)
             }
-          })
+            .width('100%')
+            .height(44)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(Colors.SURFACE)
+            .borderRadius(8)
+            .border({ width: 1, color: Colors.ERROR })
+            .onClick(() => {
+              this.cancelAIRecommend();
+            })
+          }
+          .width('100%')
+        } else {
+          // 非AI分析时：显示清空和获取AI推荐按钮
+          Row({ space: 12 }) {
+            Row({ space: 8 }) {
+              Image($r('app.media.Clear'))
+                .width(24)
+                .height(24)
+                .fillColor(Colors.TEXT_SECONDARY)
+              Text('清空')
+                .fontSize(FontSizes.NORMAL)
+                .fontColor(Colors.TEXT_SECONDARY)
+            }
             .layoutWeight(1)
-            .visibility(this.isRecommending ? Visibility.Hidden : Visibility.Visible)
+            .height(44)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(Colors.SURFACE)
+            .borderRadius(8)
+            .border({ width: 1, color: Colors.DIVIDER })
+            .onClick(() => {
+              this.clearRecommendForm();
+            })
 
-          // 中断按钮（只在AI分析时显示）
-          if (this.isRecommending) {
             CustomButton({
-              text: '⏹ 中断',
-              type: ButtonType.SECONDARY,
+              text: '获取AI推荐',
+              type: ButtonType.PRIMARY,
               buttonSize: ButtonSize.MEDIUM,
               onButtonClick: () => {
-                this.cancelAIRecommend();
+                this.requestAIRecommend();
               }
             })
-              .layoutWeight(1)
+              .layoutWeight(2)
           }
+          .width('100%')
 
-          // AI推荐按钮
-          CustomButton({
-            text: this.isRecommending ? 'AI分析中...（约30秒）' : '🤖 获取AI推荐',
-            type: ButtonType.PRIMARY,
-            buttonSize: ButtonSize.MEDIUM,
-            loading: this.isRecommending,
-            onButtonClick: () => {
-              this.requestAIRecommend();
+          // 收藏按钮（只在有AI推荐结果时显示）
+          if (this.recommendedPesticides.length > 0) {
+            Row() {
+              CustomButton({
+                text: this.isSavingFavorite ? 
+                  (this.isFavorited ? '取消中...' : '收藏中...') : 
+                  (this.isFavorited ? '取消收藏' : '收藏'),
+                type: this.isFavorited ? ButtonType.OUTLINE : ButtonType.SECONDARY,
+                buttonSize: ButtonSize.MEDIUM,
+                loading: this.isSavingFavorite,
+                onButtonClick: () => {
+                  if (this.isFavorited) {
+                    this.removeTreatmentFavorite();
+                  } else {
+                    this.saveTreatmentFavorite();
+                  }
+                }
+              })
+                .width('100%')
             }
-          })
-            .layoutWeight(2)
-            .enabled(!this.isRecommending)
+            .width('100%')
+            .margin({ top: 12 })
+          }
         }
-        .width('100%')
       }
       .width('100%')
       .padding(16)
@@ -2740,18 +2958,6 @@ export struct FarmManagement {
                 }
                 .width('100%')
               }
-
-              // 查看详情按钮
-              CustomButton({
-                text: '查看完整信息',
-                type: ButtonType.TEXT,
-                buttonSize: ButtonSize.SMALL,
-                onButtonClick: () => {
-                  this.selectedPesticide = pesticide;
-                  this.showPesticideDetail = true;
-                }
-              })
-                .width('100%')
             }
             .width('100%')
             .padding(16)

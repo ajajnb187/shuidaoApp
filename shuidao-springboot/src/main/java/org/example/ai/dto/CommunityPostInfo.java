@@ -1,9 +1,8 @@
 package org.example.ai.dto;
 
-import lombok.Data;
-
-import java.time.LocalDateTime;
 import java.util.List;
+
+import lombok.Data;
 
 /**
  * 社区帖子信息DTO
@@ -60,6 +59,11 @@ public class CommunityPostInfo {
      * 发布地点
      */
     private String location;
+
+    /**
+     * 检测结果原始文本（AI检测输出的病虫害名称和置信度信息）
+     */
+    private String detectionResult;
 
     /**
      * 点赞数

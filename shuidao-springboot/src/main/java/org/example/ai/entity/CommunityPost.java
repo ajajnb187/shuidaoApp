@@ -1,11 +1,16 @@
 package org.example.ai.entity;
 
-import com.baomidou.mybatisplus.annotation.*;
-import lombok.Data;
-import lombok.experimental.Accessors;
-
 import java.time.LocalDateTime;
 import java.util.List;
+
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+
+import lombok.Data;
+import lombok.experimental.Accessors;
 
 /**
  * 社区帖子实体类
@@ -59,6 +64,13 @@ public class CommunityPost {
      */
     @TableField("location")
     private String location;
+
+    /**
+     * 检测结果原始文本（AI检测输出的病虫害名称和置信度信息）
+     * 格式示例："水稻稻瘟病（疑似） 置信度: 85.2%"
+     */
+    @TableField("detection_result")
+    private String detectionResult;
 
     /**
      * 点赞数

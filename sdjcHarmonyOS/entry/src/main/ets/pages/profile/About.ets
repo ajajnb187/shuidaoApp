@@ -36,9 +36,10 @@ struct About {
     Column() {
       // 顶部导航栏
       Row() {
-        Text('◀')
-          .fontSize(24)
-          .fontColor(Colors.PRIMARY)
+        Image($r('app.media.Return'))
+          .width(24)
+          .height(24)
+          .fillColor(Colors.PRIMARY)
           .onClick(() => {
             this.goBack();
           })

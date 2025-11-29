@@ -41,6 +41,9 @@ public class MinioService {
     
     @Value("${spring.minio.detection-bucket}")
     private String detectionBucket;
+    
+    @Value("${spring.minio.avatar-bucket}")
+    private String avatarBucket;
 
     /**
      * 初始化，确保存储桶存在
@@ -52,6 +55,8 @@ public class MinioService {
             ensureBucketExists(bucketName);
             // 创建病虫害图片bucket
             ensureBucketExists(detectionBucket);
+            // 创建用户头像bucket
+            ensureBucketExists(avatarBucket);
         } catch (Exception e) {
             log.error("❌ 初始化MinIO存储桶失败", e);
         }
@@ -367,6 +372,73 @@ public class MinioService {
         return minioClient.getObject(
                 GetObjectArgs.builder()
                         .bucket(detectionBucket)
+                        .object(objectName)
+                        .build()
+        );
+    }
+    
+    /**
+     * 上传用户头像（字节数组）到专用bucket
+     *
+     * @param imageBytes   图片字节数组
+     * @param originalName 原始文件名
+     * @return 存储的对象名称（带UUID前缀）
+     */
+    public String uploadAvatarBytes(byte[] imageBytes, String originalName) throws Exception {
+        String objectName = generateObjectName(originalName);
+        
+        log.info("🔍 准备上传头像到MinIO:");
+        log.info("   - 对象名: {}", objectName);
+        log.info("   - 图片大小: {} bytes", imageBytes.length);
+        log.info("   - Bucket: {}", avatarBucket);
+        
+        // 检测Content-Type（根据文件头魔数）
+        String contentType = detectContentType(imageBytes, originalName);
+        log.info("   - Content-Type: {}", contentType);
+        
+        try (ByteArrayInputStream inputStream = new ByteArrayInputStream(imageBytes)) {
+            minioClient.putObject(
+                    PutObjectArgs.builder()
+                            .bucket(avatarBucket)
+                            .object(objectName)
+                            .stream(inputStream, imageBytes.length, -1)
+                            .contentType(contentType)
+                            .build()
+            );
+            log.info("✅ 用户头像上传成功到MinIO：{}", objectName);
+            return objectName;
+        }
+    }
+    
+    /**
+     * 获取用户头像的访问URL（预签名URL）
+     *
+     * @param objectName 对象名称
+     * @param expiry     过期时间（秒）
+     * @return 预签名URL
+     */
+    public String getAvatarUrl(String objectName, int expiry) throws Exception {
+        return minioClient.getPresignedObjectUrl(
+                GetPresignedObjectUrlArgs.builder()
+                        .bucket(avatarBucket)
+                        .object(objectName)
+                        .expiry(expiry)
+                        .method(io.minio.http.Method.GET)
+                        .build()
+        );
+    }
+    
+    /**
+     * 下载用户头像
+     *
+     * @param objectName 对象名称
+     * @return 文件输入流
+     */
+    public InputStream downloadAvatar(String objectName) throws Exception {
+        log.info("📥 从头像bucket下载图片: {}", objectName);
+        return minioClient.getObject(
+                GetObjectArgs.builder()
+                        .bucket(avatarBucket)
                         .object(objectName)
                         .build()
         );

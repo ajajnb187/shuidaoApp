@@ -304,13 +304,9 @@ export struct ConversationSideBar {
       })
 
       // 删除按钮
-      Text('🗑️')
-        .fontSize(18)
-        .width(36)
-        .height(36)
-        .textAlign(TextAlign.Center)
-        .borderRadius(18)
-        .backgroundColor('rgba(244, 67, 54, 0.1)')
+      Image($r('app.media.delete'))
+        .width(24)
+        .height(24)
         .onClick(() => {
           // 弹出确认对话框
           AlertDialog.show({

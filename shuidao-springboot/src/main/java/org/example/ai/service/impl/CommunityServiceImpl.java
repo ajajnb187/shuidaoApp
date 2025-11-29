@@ -12,6 +12,8 @@ import org.example.ai.dto.*;
 import org.example.ai.entity.*;
 import org.example.ai.mapper.*;
 import org.example.ai.service.CommunityService;
+import org.example.ai.service.GeocodingService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -41,13 +43,16 @@ public class CommunityServiceImpl implements CommunityService {
     private final CommunityCommentLikeMapper commentLikeMapper;
     private final ObjectMapper objectMapper;
     private final RedisTemplate<String, Object> redisTemplate;
+    
+    @Autowired
+    private GeocodingService geocodingService;
 
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'");
+    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     @Override
-    public CommunityPostPageResult getPostsPage(Long userId, String type, String keyword, String orderBy, int page, int size) {
+    public CommunityPostPageResult getPostsPage(Long userId, String type, String keyword, String location, String orderBy, int page, int size) {
         Page<CommunityPost> pageObj = new Page<>(page, size);
-        Page<CommunityPost> result = postMapper.selectPageWithUserInfo(pageObj, userId, type, keyword, orderBy);
+        Page<CommunityPost> result = postMapper.selectPageWithUserInfo(pageObj, userId, type, keyword, location, orderBy);
         
         List<CommunityPostInfo> posts = result.getRecords().stream()
                 .map(this::convertToPostInfo)
@@ -71,12 +76,15 @@ public class CommunityServiceImpl implements CommunityService {
         // 初始化用户统计
         statsMapper.initUserStats(userId);
         
+        // 处理定位信息（前端GPS优先，后端IP备选）
+        String finalLocation = determineLocation(request.getLocation());
+        
         CommunityPost post = new CommunityPost()
                 .setUserId(userId)
                 .setType(request.getType())
                 .setTitle(request.getTitle())
                 .setContent(request.getContent())
-                .setLocation(request.getLocation())
+                .setLocation(finalLocation)
                 .setLikesCount(0)
                 .setCommentsCount(0)
                 .setViewsCount(0)
@@ -110,6 +118,43 @@ public class CommunityServiceImpl implements CommunityService {
         statsMapper.updatePostsCount(userId, 1);
         
         return getPostById(post.getId(), userId);
+    }
+    
+    /**
+     * 确定最终位置信息（前端GPS优先，后端IP备选）
+     */
+    private String determineLocation(String frontendLocation) {
+        log.info("📍 [定位] 开始处理定位信息...");
+        
+        // 1. 优先使用前端传来的定位
+        if (frontendLocation != null && !frontendLocation.trim().isEmpty()) {
+            log.info("✅ [定位] 使用前端GPS定位: {}", frontendLocation);
+            return frontendLocation.trim();
+        }
+        
+        // 2. 前端未提供定位，使用后端IP定位备选方案
+        log.info("⚠️ [定位] 前端未提供定位，尝试后端IP定位...");
+        
+        try {
+            String ipLocation = geocodingService.getLocationByIP();
+            if (ipLocation != null && !"未知位置".equals(ipLocation)) {
+                log.info("✅ [定位] 后端IP定位成功: {}", ipLocation);
+                return ipLocation;
+            } else {
+                log.warn("⚠️ [定位] 后端IP定位失败");
+            }
+        } catch (Exception e) {
+            log.error("❌ [定位] 后端IP定位异常: {}", e.getMessage(), e);
+        }
+        
+        // 3. 所有定位方式都失败，返回空
+        log.warn("❌ [定位] 所有定位方式都失败，不设置位置信息");
+        return null;
+    }
+
+    @Override
+    public String determineUserLocation(String gpsLocation) {
+        return determineLocation(gpsLocation);
     }
 
     @Override

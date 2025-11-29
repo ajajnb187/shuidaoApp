@@ -64,6 +64,7 @@ spring:
     secret-key: minioadmin               # 密钥
     bucket-name: rag-documents           # RAG文档存储桶名称
     detection-bucket: rice-disease-images  # 病虫害图片存储桶名称
+    avatar-bucket: user-avatars          # 用户头像存储桶名称
     
   # Knife4j API文档配置
   knife4j:
@@ -216,5 +217,10 @@ sa-token:
   token-prefix:
   # JWT秘钥
   jwt-secret-key: abcdefghijklmnopqrstuvwxyz1234567890
+
+# 6. 高德地图API配置（GPS逆地理编码）
+amap:
+  api:
+    key: ec773e75c5e47292a50224ed21417cd9  # ⚠️ 请替换为你的高德地图API Key
 
 

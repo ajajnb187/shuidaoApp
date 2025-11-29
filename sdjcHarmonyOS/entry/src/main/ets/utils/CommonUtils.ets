@@ -22,16 +22,24 @@ export class DateUtils {
 
   // 获取相对时间描述
   static getRelativeTime(date: Date | string | null | undefined): string {
-    // 🔥 处理空值情况
+    // 处理空值情况
     if (!date) {
       return '未知时间';
     }
     
     try {
-      const d = typeof date === 'string' ? new Date(date) : date;
+      // 如果是字符串，需要处理 yyyy-MM-dd HH:mm:ss 格式
+      let d: Date;
+      if (typeof date === 'string') {
+        // 将 yyyy-MM-dd HH:mm:ss 格式转换为 Date 对象
+        d = new Date(date.replace(' ', 'T'));
+      } else {
+        d = date;
+      }
       
       // 检查日期是否有效
       if (isNaN(d.getTime())) {
+        console.error('[DateUtils] 无效的日期:', date);
         return '未知时间';
       }
       

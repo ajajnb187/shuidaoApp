@@ -1,14 +1,29 @@
 package org.example.ai.controller;
 
-import org.example.ai.dto.*;
+import org.example.ai.dto.ApiResponse;
+import org.example.ai.dto.ChangePasswordRequest;
+import org.example.ai.dto.HuaweiAccountLoginRequest;
+import org.example.ai.dto.LoginRequest;
+import org.example.ai.dto.LoginResponse;
+import org.example.ai.dto.RegisterRequest;
+import org.example.ai.dto.UpdateProfileRequest;
+import org.example.ai.dto.UserVO;
+import org.example.ai.service.MinioService;
 import org.example.ai.service.UserService;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.io.InputStream;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -28,6 +43,7 @@ import lombok.extern.slf4j.Slf4j;
 public class UserController {
 
     private final UserService userService;
+    private final MinioService minioService;
 
     /**
      * 用户登录
@@ -148,8 +164,112 @@ public class UserController {
     }
     
     /**
+     * 上传用户头像（Base64编码）
+     */
+    @Operation(summary = "上传用户头像（Base64）", 
+               description = "上传Base64编码的用户头像图片到MinIO，返回访问URL")
+    @PostMapping("/avatar/upload-base64")
+    public ApiResponse<String> uploadAvatarBase64(@RequestBody java.util.Map<String, String> request) {
+        try {
+            String imageBase64 = request.get("imageBase64");
+            String filename = request.get("filename");
+            
+            if (imageBase64 == null || imageBase64.isEmpty()) {
+                return ApiResponse.error("图片数据不能为空");
+            }
+            
+            log.info("📤 收到Base64头像上传请求，文件名: {}", filename);
+            
+            // 解码Base64
+            byte[] imageBytes = java.util.Base64.getDecoder().decode(imageBase64);
+            log.info("📷 Base64解码成功，图片大小: {} bytes", imageBytes.length);
+            
+            // 上传到MinIO
+            String objectName = minioService.uploadAvatarBytes(imageBytes, filename != null ? filename : "avatar.jpg");
+            
+            // 生成访问URL（7天有效期，MinIO最大限制）
+            String avatarUrl = minioService.getAvatarUrl(objectName, 7 * 24 * 60 * 60);
+            
+            log.info("✅ 头像上传成功: {}", avatarUrl);
+            return ApiResponse.success("头像上传成功", avatarUrl);
+        } catch (Exception e) {
+            log.error("❌ 头像上传失败", e);
+            return ApiResponse.error("头像上传失败：" + e.getMessage());
+        }
+    }
+    
+    /**
+     * 上传用户头像（Multipart方式）
+     */
+    @Operation(summary = "上传用户头像（Multipart）", 
+               description = "上传用户头像图片到MinIO，返回访问URL")
+    @PostMapping("/avatar/upload")
+    public ApiResponse<String> uploadAvatar(@org.springframework.web.bind.annotation.RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        try {
+            log.info("📤 收到头像上传请求，文件大小: {} bytes", file.getSize());
+            
+            // 验证文件类型
+            String contentType = file.getContentType();
+            if (contentType == null || !contentType.startsWith("image/")) {
+                return ApiResponse.error("只能上传图片文件");
+            }
+            
+            // 上传到MinIO
+            String objectName = minioService.uploadAvatarBytes(file.getBytes(), file.getOriginalFilename());
+            
+            // 生成访问URL（7天有效期，MinIO最大限制）
+            String avatarUrl = minioService.getAvatarUrl(objectName, 7 * 24 * 60 * 60);
+            
+            log.info("✅ 头像上传成功: {}", avatarUrl);
+            return ApiResponse.success("头像上传成功", avatarUrl);
+        } catch (Exception e) {
+            log.error("❌ 头像上传失败", e);
+            return ApiResponse.error("头像上传失败：" + e.getMessage());
+        }
+    }
+    
+    /**
+     * 头像图片代理接口 - 解决HarmonyOS模拟器无法直接访问MinIO的问题
+     * 前端通过此接口访问MinIO头像图片，后端负责转发
+     */
+    @Operation(summary = "获取用户头像", description = "通过代理获取MinIO中的用户头像（用于HarmonyOS模拟器）")
+    @SecurityRequirement(name = "")
+    @GetMapping("/avatar-proxy/{objectName:.+}")
+    public ResponseEntity<InputStreamResource> getAvatarImage(
+            @io.swagger.v3.oas.annotations.Parameter(description = "MinIO对象名称") @PathVariable String objectName) {
+        try {
+            log.info("📷 头像代理请求 - 对象名: {}", objectName);
+            
+            // 从MinIO下载头像
+            InputStream inputStream = minioService.downloadAvatar(objectName);
+            
+            // 根据文件扩展名确定Content-Type
+            String contentType = "image/jpeg"; // 默认
+            if (objectName.toLowerCase().endsWith(".png")) {
+                contentType = "image/png";
+            } else if (objectName.toLowerCase().endsWith(".jpg") || objectName.toLowerCase().endsWith(".jpeg")) {
+                contentType = "image/jpeg";
+            } else if (objectName.toLowerCase().endsWith(".gif")) {
+                contentType = "image/gif";
+            }
+            
+            // 返回图片流
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.parseMediaType(contentType));
+            headers.setCacheControl("max-age=31536000"); // 缓存1年
+            
+            return ResponseEntity.ok()
+                    .headers(headers)
+                    .body(new InputStreamResource(inputStream));
+                    
+        } catch (Exception e) {
+            log.error("❌ 获取头像失败: {}", objectName, e);
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    /**
      * 获取当前登录状态
-     * 工具方法，用于前端检查登录状态
      */
     @Operation(summary = "获取登录状态", 
                description = "检查当前用户是否已登录")
@@ -157,32 +277,12 @@ public class UserController {
     @GetMapping("/status")
     public ApiResponse<Object> getLoginStatus(HttpSession session) {
         Long userId = (Long) session.getAttribute("userId");
-        boolean isLogin = (userId != null);
         
-        if (isLogin) {
-            String username = (String) session.getAttribute("username");
-            String token = (String) session.getAttribute("token");
-            
-            return ApiResponse.success("已登录", new Object() {
-                public final boolean isLogin = true;
-                public final Long userId = UserController.this.getUserIdFromSession(session);
-                public final String username = this.username;
-                public final String tokenValue = token != null ? token : "";
-            });
+        if (userId != null) {
+            return ApiResponse.success("已登录", null);
         } else {
-            return ApiResponse.success("未登录", new Object() {
-                public final boolean isLogin = false;
-            });
+            return ApiResponse.error("未登录");
         }
-    }
-    
-    // 辅助方法
-    private String getUsername(String username) {
-        return username != null ? username : "";
-    }
-    
-    private Long getUserIdFromSession(HttpSession session) {
-        return (Long) session.getAttribute("userId");
     }
 }
 

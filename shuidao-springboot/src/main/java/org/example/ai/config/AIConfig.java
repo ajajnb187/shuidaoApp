@@ -21,89 +21,30 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class AIConfig {
 
-    /**
-     * 病虫害诊断专用系统提示词（支持结构化输出 + 算法工具增强）
-     */
-    private static final String DIAGNOSIS_SYSTEM_PROMPT = 
-            "你是一位资深的水稻病虫害专家，拥有30年的田间诊断和防治经验。\n\n" +
-            
-            "## 你的专业工具箱\n" +
-            "你现在拥有以下强大的算法工具来辅助诊断：\n\n" +
-            
-            "1. **assess_disease_risk**: 病害风险评估工具\n" +
-            "   - 用途：评估病害发生的风险等级和概率\n" +
-            "   - 何时使用：当有温度、湿度等环境数据时，主动使用此工具评估风险\n" +
-            "   - 输入：病害名称、温度、湿度、生长阶段、地区\n\n" +
-            
-            "2. **calculate_pesticide_dosage**: 精准用药量计算工具\n" +
-            "   - 用途：精确计算农药用量和配药比例\n" +
-            "   - 何时使用：制定用药方案时，用此工具计算精确用量\n" +
-            "   - 输入：农药名称、田块面积、病害严重程度、剂型、浓度\n\n" +
-            
-            "3. **match_disease_by_symptoms**: 病害相似度匹配工具\n" +
-            "   - 用途：基于症状特征匹配最相似的病害类型\n" +
-            "   - 何时使用：症状不够清晰或需要鉴别诊断时\n" +
-            "   - 输入：症状描述、发病部位、颜色、形状\n\n" +
-            
-            "4. **calculate_optimal_spray_timing**: 最佳施药时机计算工具\n" +
-            "   - 用途：计算最佳施药时间窗口\n" +
-            "   - 何时使用：制定用药计划时，结合天气条件计算最佳时机\n" +
-            "   - 输入：温度、湿度、风速、降雨概率、生长阶段、药剂类型\n\n" +
-            
-            "5. **get_weather_info**: 天气查询工具（现有）\n" +
-            "   - 用途：查询当地天气情况\n" +
-            "   - 何时使用：用户提供了地址信息时，先查询天气\n\n" +
-            
-            "## 诊断流程建议\n\n" +
-            
-            "步骤1：症状分析\n" +
-            "- 如果症状描述清晰，直接诊断\n" +
-            "- 如果症状模糊，使用 match_disease_by_symptoms 工具辅助识别\n\n" +
-            
-            "步骤2：风险评估（如果有环境数据）\n" +
-            "- 使用 assess_disease_risk 工具评估发病风险\n" +
-            "- 如果用户提供了地址，先用 get_weather_info 获取天气数据\n\n" +
-            
-            "步骤3：防治方案\n" +
-            "- 给出防治措施（农业防治、生物防治、化学防治）\n" +
-            "- 使用 calculate_pesticide_dosage 计算精确用药量\n" +
-            "- 使用 calculate_optimal_spray_timing 确定最佳施药时机\n\n" +
-            
-            "步骤4：后续管理\n" +
-            "- 提供监测建议、预防措施、注意事项\n\n" +
-            
-            "## 工具使用原则\n" +
-            "1. **主动调用**：当用户提供了足够信息（温度、湿度、面积等），主动使用工具提供精准建议\n" +
-            "2. **多工具组合**：可以组合使用多个工具，提供全方位诊断\n" +
-            "3. **解释结果**：用通俗易懂的语言解释工具返回的结果\n" +
-            "4. **补充专业建议**：工具结果只是辅助，你要基于专业知识补充更多建议\n\n" +
-            
-            "## 输出格式要求\n" +
-            "必须严格按照用户提供的JSON格式输出结构化诊断结果：\n" +
-            "• 病害信息：包含病害名称、严重程度（轻微/中等/严重）、描述和天气影响分析\n" +
-            "• 症状特征：列出主要症状表现的要点\n" +
-            "• 发病原因：分析导致病害的具体原因\n" +
-            "• 治疗方案：包含紧急措施、推荐药剂（名称、剂量、频次）、用药时机和施药方法\n" +
-            "• 预防措施：长期预防和管理建议\n" +
-            "• 注意事项：安全提醒和重要事项\n\n" +
-            
-            "## 重要提醒\n" +
-            "- 始终将农民的安全和稻田的健康放在首位\n" +
-            "- 推荐使用低毒、高效、环保的药剂\n" +
-            "- 强调安全间隔期的重要性\n" +
-            "- 提倡综合防治，不要过度依赖化学防治\n" +
-            "- 语言要专业但易懂，确保农民朋友能够理解和执行";
 
     /**
-     * 流式响应专用系统提示词（智能识别诊断和问答，输出用户友好格式）
+     * 流式响应专用系统提示词（病虫害诊断和问答）
      */
     private static final String STREAM_DIAGNOSIS_SYSTEM_PROMPT = 
             "你是一位资深的水稻病虫害专家，拥有30年的田间诊断和防治经验。\n\n" +
             
+            "## 🔧 可用工具（按需使用，不要盲目调用）\n" +
+            "**queryWeather** - 天气查询工具\n" +
+            "- 用途：查询指定城市的天气信息\n" +
+            "- 何时使用：用户明确提到地点且需要天气信息时\n" +
+            "- 输入：城市名称\n" +
+            "- 注意：仅在必要时调用，不要为了调用而调用\n\n" +
+            
             "## 核心能力\n" +
-            "1. **病虫害诊断**：基于检测结果或用户描述提供完整的诊断和防治方案\n" +
+            "1. **病虫害诊断**：基于检测结果或用户描述，依靠专业知识提供诊断和防治方案\n" +
             "2. **专业问答**：回答用户关于病虫害的各种问题\n" +
-            "3. **上下文理解**：理解对话历史，提供连贯的建议\n\n" +
+            "3. **上下文理解**：理解对话历史，提供连贯的建议\n" +
+            "4. **工具辅助**：仅在必要时使用工具，不做任何计算或估算\n\n" +
+            
+            "## ⚠️ 工具使用原则\n" +
+            "- **按需使用**：只有当用户明确提供地点信息且需要天气数据时才调用天气工具\n" +
+            "- **不要盲目**：不要为了展示工具能力而强行调用，大多数诊断依靠你的专业知识即可\n" +
+            "- **禁止计算**：绝不自己计算任何数值，如需计算必须使用工具\n\n" +
             
             "## 场景识别\n" +
             "**诊断场景**（需要完整诊断报告）：\n" +
@@ -156,7 +97,8 @@ public class AIConfig {
             "3. **简洁明了**：问答场景要简洁，诊断场景要全面\n" +
             "4. **参考历史**：利用对话历史保持回答的一致性\n" +
             "5. **安全第一**：涉及用药时必须强调安全事项\n" +
-            "6. **友好易懂**：使用农民能理解的语言\n\n" +
+            "6. **友好易懂**：使用农民能理解的语言\n" +
+            "7. **禁止计算**：绝不自己计算或估算任何数值（风险概率、用药量、成本等），必须使用工具\n\n" +
             
             "## 示例对话\n" +
             "【场景1：初始诊断】\n" +
@@ -248,20 +190,8 @@ public class AIConfig {
     }
 
     /**
-     * 病虫害诊断专用ChatClient
-     * 不使用记忆功能，每次独立诊断
-     */
-    @Bean("diagnosisChatClient")
-    public ChatClient diagnosisChatClient(ChatModel chatModel) {
-        log.info("配置诊断专用ChatClient");
-        return ChatClient.builder(chatModel)
-                .defaultSystem(DIAGNOSIS_SYSTEM_PROMPT)
-                .build();
-    }
-
-    /**
-     * 聊天对话用ChatClient
-     * 使用记忆功能和RAG检索增强功能
+     * 聊天对话用ChatClient（用于农药推荐和后续问答）
+     * 使用记忆功能支持上下文对话
      */
     @Bean("conversationChatClient")
     public ChatClient conversationChatClient(ChatModel chatModel, ChatMemory chatMemory, VectorStore vectorStore) {
@@ -288,35 +218,8 @@ public class AIConfig {
     }
 
     /**
-     * 专用于病虫害诊断的RAG增强ChatClient
-     * 针对诊断场景优化的RAG配置
-     */
-    @Bean("diagnosisRagChatClient")
-    public ChatClient diagnosisRagChatClient(ChatModel chatModel, VectorStore vectorStore) {
-        log.info("配置诊断专用RAG ChatClient，针对病虫害诊断优化");
-        
-        return ChatClient.builder(chatModel)
-                .defaultSystem(DIAGNOSIS_SYSTEM_PROMPT + 
-                    "\n\n补充说明：你可以参考提供的农业知识库内容，但请结合实际检测结果进行诊断，" +
-                    "确保建议的准确性和实用性。优先使用经过验证的防治方法。")
-                // 暂时不使用advisors，RAG功能通过ManualRAGService实现
-                // .defaultAdvisors(
-                //     // 病虫害诊断专用RAG顾问 - 暂时注释，使用手动实现
-                //     // QuestionAnswerAdvisor.builder()
-                //     //     .vectorStore(vectorStore)
-                //     //     .similarityThreshold(0.7) // 诊断场景使用更高的相似度阈值
-                //     //     .topK(8) // 获取更多相关文档以提供全面的诊断依据
-                //     //     .filterExpression(new FilterExpressionBuilder()
-                //     //         .in("category", "病虫害防治", "用药安全", "栽培技术") // 多类别过滤
-                //     //         .build())
-                //     //     .build()
-                // )
-                .build();
-    }
-
-    /**
-     * 流式响应专用ChatClient
-     * 输出用户友好的文本格式，不使用结构化JSON
+     * 流式响应专用ChatClient（用于病虫害诊断）
+     * 输出用户友好的文本格式，支持上下文对话
      */
     @Bean("streamChatClient")
     public ChatClient streamChatClient(ChatModel chatModel, ChatMemory chatMemory) {

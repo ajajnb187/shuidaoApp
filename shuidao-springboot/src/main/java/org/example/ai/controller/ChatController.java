@@ -91,11 +91,8 @@ public class ChatController {
             log.info("✅ 已从SaToken获取用户ID: {}", tempUserId);
         } catch (Exception e) {
             log.warn("⚠️ 用户未登录: {}, AI诊断将继续但不保存检测记录", e.getMessage());
-            tempUserId = null;
         }
-        
-        final Long userId = tempUserId;
-        
+
         // 构建增强消息
         String enhancedMessage = buildEnhancedMessage(message);
         
