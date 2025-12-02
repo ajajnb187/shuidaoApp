@@ -4,15 +4,30 @@ import { UserManager, User } from '../../models/UserModel';
 import { Colors, FontSizes, Spacing, Routes } from '../../constants/AppConstants';
 import { CustomButton, ButtonType, ButtonSize } from '../../components/common/CustomButton';
 import { DateUtils, NumberUtils } from '../../utils/CommonUtils';
-import { DetectionCacheService, CachedDetectionRecord, HomeDetectionFormat } from '../../services/DetectionCacheService';
+import { ApiService } from '../../services/ApiService';
+import { ApiConfig } from '../../config/ApiConfig';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
-interface RecentDetection {
-  id: string;
-  diseaseType: string;
+// 后端返回的检测记录数据结构
+interface DetectionRecordData {
+  id: number;
+  diseaseName: string;
   severity: string;
-  date: string;
-  confidence: number;
-  recordId: string; // 用于详情查看
+  confidenceLevel: string;
+  imageUrl: string;
+  detectTime: string; // 检测时间（格式化后的字符串）
+  createTime?: string;
+  diseaseType?: string;
+  userQuestion?: string;
+  aiDiagnosis?: string;
+}
+
+// 首页显示的检测记录格式
+interface RecentDetection {
+  id: number;
+  diseaseName: string;
+  detectTime: string; // 检测时间
+  imageUrl: string; // 图片URL
 }
 
 @Component
@@ -23,7 +38,7 @@ export struct Home {
   @State isLoadingDetections: boolean = false;
   @State isButtonPressed: boolean = false;
 
-  private cacheService = DetectionCacheService.getInstance();
+  private apiService = ApiService.getInstance();
   
   // 刷新回调注册函数（从父组件传入）
   registerRefresh?: (callback: () => Promise<void>) => void;
@@ -49,100 +64,72 @@ export struct Home {
     console.info('[Home] 首页数据刷新完成');
   }
 
-  // 从缓存加载最近检测记录
+  // 从后端API加载最近检测记录
   private async loadRecentDetections() {
     try {
       this.isLoadingDetections = true;
-      console.info('[Home] 开始加载最近检测记录');
+      console.info('[Home] 开始从API加载最近检测记录');
 
-      const cachedRecords = await this.cacheService.getDetectionRecords();
-      console.info(`[Home] 加载到 ${cachedRecords.length} 条缓存记录`);
-
-      // 转换为首页显示格式
-      this.recentDetections = cachedRecords.map(record => 
-        this.cacheService.convertToHomeFormat(record)
-      );
-
-      console.info(`[Home] 最近检测记录加载完成，共 ${this.recentDetections.length} 条`);
+      const response = await this.apiService.getRecentDetections(3);
+      
+      if (response.success && response.data) {
+        const records = response.data as DetectionRecordData[];
+        console.info(`[Home] 成功获取 ${records.length} 条检测记录`);
+        console.info(`[Home] 原始数据:`, JSON.stringify(records));
+        
+        // 转换为首页显示格式
+        this.recentDetections = records.map((record: DetectionRecordData): RecentDetection => {
+          console.info(`[Home] 处理记录 ID=${record.id}, 病害=${record.diseaseName}, 时间=${record.detectTime}, 图片=${record.imageUrl}`);
+          
+          // 🔥 使用公共工具转换图片URL
+          const accessibleImageUrl = ImageUrlHelper.convertToAccessibleUrl(record.imageUrl, '[Home]');
+          
+          return {
+            id: record.id || 0,
+            diseaseName: record.diseaseName || '未知病害',
+            detectTime: this.formatDateTime(record.detectTime),
+            imageUrl: accessibleImageUrl || ''
+          };
+        });
+        
+        console.info(`[Home] 最近检测记录加载完成，共 ${this.recentDetections.length} 条`);
+      } else {
+        console.warn('[Home] 获取检测记录失败:', response.message);
+        this.recentDetections = [];
+      }
 
     } catch (error) {
       console.error('[Home] 加载最近检测记录失败:', error);
-      this.recentDetections = []; // 失败时显示空列表
+      this.recentDetections = [];
     } finally {
       this.isLoadingDetections = false;
     }
   }
 
-  // 查看检测记录详情
-  private async viewDetectionDetail(recordId: string) {
+  // 格式化时间
+  private formatDateTime(dateTimeStr: string): string {
+    if (!dateTimeStr) return '未知时间';
+    
     try {
-      console.info(`[Home] 查看检测记录详情: ${recordId}`);
+      // 将 "yyyy-MM-dd HH:mm:ss" 格式转换为Date对象
+      const date = new Date(dateTimeStr.replace(' ', 'T'));
+      const now = new Date();
+      const diff = now.getTime() - date.getTime();
+      const minutes = Math.floor(diff / 60000);
+      const hours = Math.floor(diff / 3600000);
+      const days = Math.floor(diff / 86400000);
       
-      const record = await this.cacheService.getDetectionRecordById(recordId);
+      if (minutes < 1) return '刚刚';
+      if (minutes < 60) return `${minutes}分钟前`;
+      if (hours < 24) return `${hours}小时前`;
+      if (days < 7) return `${days}天前`;
       
-      if (!record) {
-        AlertDialog.show({
-          title: '记录不存在',
-          message: '检测记录可能已被清理，请重新进行检测。',
-          primaryButton: {
-            value: '确定',
-            action: () => {}
-          }
-        });
-        return;
-      }
-
-      // 显示详细信息弹窗
-      this.showDetailDialog(record);
-      
-    } catch (error) {
-      console.error('[Home] 查看检测记录详情失败:', error);
-      AlertDialog.show({
-        title: '查看失败',
-        message: '获取检测记录详情失败，请稍后重试。',
-        primaryButton: {
-          value: '确定',
-          action: () => {}
-        }
-      });
+      // 超过7天显示具体日期
+      return `${date.getMonth() + 1}月${date.getDate()}日`;
+    } catch (e) {
+      console.error('[Home] 时间格式化失败:', e, '原始时间:', dateTimeStr);
+      return dateTimeStr || '未知时间';
     }
-  }
-
-  // 显示详情弹窗
-  private showDetailDialog(record: CachedDetectionRecord) {
-    const diseases = record.detectionResult.detectedDiseases.map((disease) => 
-      `${disease.name}(${(disease.confidence * 100).toFixed(1)}%)`
-    ).join('、');
-
-    const diagnosisPreview = this.cacheService.formatAIDiagnosisForDisplay(record.aiDiagnosis);
-
-    AlertDialog.show({
-      title: `检测记录 - ${record.createdAt}`,
-      message: `检测到的病虫害：\n${diseases}\n\nAI诊断摘要：\n${diagnosisPreview}`,
-      primaryButton: {
-        value: '查看完整诊断',
-        action: () => {
-          // 这里可以跳转到详细页面或显示完整对话框
-          this.showFullDiagnosisDialog(record);
-        }
-      },
-      secondaryButton: {
-        value: '关闭',
-        action: () => {}
-      }
-    });
-  }
-
-  // 显示完整诊断对话框
-  private showFullDiagnosisDialog(record: CachedDetectionRecord) {
-    AlertDialog.show({
-      title: '完整AI诊断',
-      message: record.aiDiagnosis,
-      primaryButton: {
-        value: '确定',
-        action: () => {}
-      }
-    });
   }
 
   // 快速检测
@@ -154,25 +141,6 @@ export struct Home {
     }
   }
 
-  // 获取严重程度颜色
-  private getSeverityColor(severity: string): string {
-    switch (severity) {
-      case 'light': return Colors.SUCCESS;
-      case 'moderate': return Colors.WARNING;
-      case 'severe': return Colors.ERROR;
-      default: return Colors.TEXT_SECONDARY;
-    }
-  }
-
-  // 获取严重程度文本
-  private getSeverityText(severity: string): string {
-    switch (severity) {
-      case 'light': return '轻度';
-      case 'moderate': return '中度';
-      case 'severe': return '重度';
-      default: return '未知';
-    }
-  }
 
   build() {
     Scroll() {
@@ -360,97 +328,53 @@ export struct Home {
             // 检测记录列表
             ForEach(this.recentDetections, (detection: RecentDetection) => {
               Row({ space: 12 }) {
-                // 疾病图标
-                Column() {
-                  Text('🦠')
-                    .fontSize(24)
+                // 检测图片（参考Detection.ets的显示方式）
+                if (detection.imageUrl) {
+                  Image(detection.imageUrl)
+                    .width(100)
+                    .height(100)
+                    .objectFit(ImageFit.Cover)
+                    .borderRadius(8)
+                    .backgroundColor(Colors.BACKGROUND)
+                } else {
+                  // 无图片时显示占位图标
+                  Column() {
+                    Text('🌾')
+                      .fontSize(40)
+                  }
+                  .width(100)
+                  .height(100)
+                  .backgroundColor('#F5F5F5')
+                  .borderRadius(8)
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(HorizontalAlign.Center)
                 }
-                .width(48)
-                .height(48)
-                .backgroundColor(this.getSeverityColor(detection.severity) + '20')
-                .borderRadius(24)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(HorizontalAlign.Center)
 
-                // 检测信息
-                Column({ space: 4 }) {
-                  Row() {
-                    Text(detection.diseaseType)
-                      .fontSize(FontSizes.MEDIUM)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(Colors.TEXT_PRIMARY)
+                // 检测信息：只显示病害名称和时间
+                Column({ space: 8 }) {
+                  // 病害名称
+                  Text(detection.diseaseName)
+                    .fontSize(FontSizes.LARGE)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(Colors.TEXT_PRIMARY)
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-                    Blank()
-
-                    Text(this.getSeverityText(detection.severity))
-                      .fontSize(FontSizes.SMALL)
-                      .fontColor(this.getSeverityColor(detection.severity))
-                      .backgroundColor(this.getSeverityColor(detection.severity) + '20')
-                      .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                      .borderRadius(4)
-                  }
-                  .width('100%')
-
-                  Row() {
-                    Text(`检测时间：${detection.date}`)
-                      .fontSize(FontSizes.SMALL)
-                      .fontColor(Colors.TEXT_SECONDARY)
-
-                    Blank()
-
-                    Text(`置信度：${(detection.confidence * 100).toFixed(0)}%`)
-                      .fontSize(FontSizes.SMALL)
-                      .fontColor(Colors.TEXT_SECONDARY)
-                  }
-                  .width('100%')
+                  // 检测时间
+                  Text(detection.detectTime)
+                    .fontSize(FontSizes.NORMAL)
+                    .fontColor(Colors.TEXT_SECONDARY)
                 }
                 .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+                .justifyContent(FlexAlign.Center)
               }
               .width('100%')
-              .padding(12)
+              .padding(16)
               .backgroundColor(Colors.BACKGROUND)
-              .borderRadius(8)
-              .onClick(() => {
-                // 查看检测记录详情
-                this.viewDetectionDetail(detection.recordId);
-              })
+              .borderRadius(12)
             })
           }
-        }
-        .width('100%')
-        .padding(Spacing.MEDIUM)
-        .backgroundColor(Colors.SURFACE)
-        .borderRadius(12)
-
-        // 今日农事提醒
-        Column({ space: 12 }) {
-          Text('今日农事提醒')
-            .fontSize(FontSizes.LARGE)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(Colors.TEXT_PRIMARY)
-
-          Row({ space: 12 }) {
-            Text('📅')
-              .fontSize(24)
-
-            Column({ space: 4 }) {
-              Text('暂无今日农事安排')
-                .fontSize(FontSizes.NORMAL)
-                .fontColor(Colors.TEXT_SECONDARY)
-
-              Text('点击添加农事活动安排')
-                .fontSize(FontSizes.SMALL)
-                .fontColor(Colors.TEXT_DISABLED)
-            }
-            .alignItems(HorizontalAlign.Start)
-          }
-          .width('100%')
-          .padding(16)
-          .backgroundColor(Colors.BACKGROUND)
-          .borderRadius(8)
-          .onClick(() => {
-            // 跳转到农事管理页面
-          })
         }
         .width('100%')
         .padding(Spacing.MEDIUM)

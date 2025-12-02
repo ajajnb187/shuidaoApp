@@ -1,11 +1,8 @@
 package org.example.ai.dto;
 
-import lombok.Data;
-
-// import javax.validation.constraints.NotBlank;
-// import javax.validation.constraints.NotNull;
-// import javax.validation.constraints.Size;
 import java.util.List;
+
+import lombok.Data;
 
 /**
  * 创建社区帖子请求DTO
@@ -48,8 +45,10 @@ public class CommunityPostCreateRequest {
      */
     // @Size(max = 200, message = "地点长度不能超过200字符")
     private String location;
+
+    /**
+     * 检测结果原始文本（AI检测输出的病虫害名称和置信度信息）
+     */
+    private String detectionResult;
 }
-
-
-
 

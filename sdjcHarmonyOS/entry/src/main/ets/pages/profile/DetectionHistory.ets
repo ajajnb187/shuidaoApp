@@ -3,6 +3,7 @@ import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { Colors, FontSizes, Spacing } from '../../constants/AppConstants';
 import { ApiService, DetectionRecord, DetectionStats } from '../../services/ApiService';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 @Entry
 @Component
@@ -17,6 +18,10 @@ struct DetectionHistory {
   };
   @State currentPage: number = 1;
   @State totalCount: number = 0;
+
+  // 图片预览相关
+  @State showImagePreview: boolean = false;
+  @State previewImageUrl: string = '';
 
   private apiService = ApiService.getInstance();
   private pageSize: number = 20;
@@ -167,16 +172,42 @@ struct DetectionHistory {
   HistoryItemBuilder(item: DetectionRecord) {
     Column({ space: 12 }) {
       Row({ space: 12 }) {
-        // 图片缩略图（暂时用占位符）
-        Column() {
-          Text('🌾')
-            .fontSize(32)
+        // 🔥 检测图片缩略图
+        if (item.imageUrl) {
+          Image(ImageUrlHelper.convertToAccessibleUrl(item.imageUrl, '[DetectionHistory-Image]'))
+            .width(80)
+            .height(80)
+            .objectFit(ImageFit.Cover)
+            .borderRadius(8)
+            .backgroundColor('#F5F5F5')
+            .onClick(() => {
+              // 点击图片放大预览
+              const proxyUrl = ImageUrlHelper.convertToAccessibleUrl(item.imageUrl, '[DetectionHistory-Preview]');
+              if (proxyUrl) {
+                this.previewImageUrl = proxyUrl;
+                this.showImagePreview = true;
+                console.info('[DetectionHistory] 📷 预览历史图片:', this.previewImageUrl);
+              }
+            })
+            .shadow({
+              radius: 4,
+              color: 'rgba(0,0,0,0.1)',
+              offsetX: 0,
+              offsetY: 1
+            })
+        } else {
+          // 无图片时的占位符
+          Column() {
+            Text('🌾')
+              .fontSize(32)
+              .opacity(0.3)
+          }
+          .width(80)
+          .height(80)
+          .backgroundColor(Colors.BACKGROUND)
+          .borderRadius(8)
+          .justifyContent(FlexAlign.Center)
         }
-        .width(80)
-        .height(80)
-        .backgroundColor(Colors.BACKGROUND)
-        .borderRadius(8)
-        .justifyContent(FlexAlign.Center)
 
         Column({ space: 6 }) {
           // 检测结果（病害名称）
@@ -315,115 +346,166 @@ struct DetectionHistory {
   }
 
   build() {
-    Column() {
-      // 顶部导航栏
-      Row() {
-        Text('◀')
-          .fontSize(24)
-          .fontColor(Colors.PRIMARY)
-          .onClick(() => {
-            this.goBack();
-          })
+    Stack() {
+      // 主要内容
+      Column() {
+        // 顶部导航栏
+        Row() {
+          Image($r('app.media.Return'))
+            .width(24)
+            .height(24)
+            .fillColor(Colors.PRIMARY)
+            .onClick(() => {
+              this.goBack();
+            })
 
-        Text('检测历史')
-          .fontSize(FontSizes.EXTRA_LARGE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Colors.TEXT_PRIMARY)
-          .layoutWeight(1)
-          .margin({ left: 12 })
+          Text('检测历史')
+            .fontSize(FontSizes.EXTRA_LARGE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Colors.TEXT_PRIMARY)
+            .layoutWeight(1)
+            .margin({ left: 12 })
 
-        Text('清空')
-          .fontSize(FontSizes.SMALL)
-          .fontColor(Colors.ERROR)
-          .onClick(() => {
-            this.clearAllHistory();
-          })
-      }
-      .width('100%')
-      .height(56)
-      .padding({ left: Spacing.MEDIUM, right: Spacing.MEDIUM })
-      .backgroundColor(Colors.SURFACE)
-
-      // 内容区域
-      if (this.isLoading) {
-        Column() {
-          LoadingProgress()
-            .width(50)
-            .height(50)
-            .color(Colors.PRIMARY)
-          Text('加载中...')
+          Text('清空')
             .fontSize(FontSizes.SMALL)
-            .fontColor(Colors.TEXT_SECONDARY)
-            .margin({ top: 12 })
+            .fontColor(Colors.ERROR)
+            .onClick(() => {
+              this.clearAllHistory();
+            })
         }
         .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.isEmpty) {
-        this.EmptyView()
-      } else {
-        Scroll() {
-          Column({ space: 12 }) {
-            // 统计信息
-            Row({ space: 16 }) {
-              Column({ space: 4 }) {
-                Text(`${this.stats.totalCount}`)
-                  .fontSize(FontSizes.LARGE)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(Colors.PRIMARY)
-                Text('总检测次数')
-                  .fontSize(FontSizes.TINY)
-                  .fontColor(Colors.TEXT_SECONDARY)
-              }
-              .layoutWeight(1)
+        .height(56)
+        .padding({ left: Spacing.MEDIUM, right: Spacing.MEDIUM })
+        .backgroundColor(Colors.SURFACE)
 
-              Column({ space: 4 }) {
-                Text(`${this.stats.healthyCount}`)
-                  .fontSize(FontSizes.LARGE)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(Colors.SUCCESS)
-                Text('健康样本')
-                  .fontSize(FontSizes.TINY)
-                  .fontColor(Colors.TEXT_SECONDARY)
-              }
-              .layoutWeight(1)
+        // 内容区域
+        if (this.isLoading) {
+          Column() {
+            LoadingProgress()
+              .width(50)
+              .height(50)
+              .color(Colors.PRIMARY)
+            Text('加载中...')
+              .fontSize(FontSizes.SMALL)
+              .fontColor(Colors.TEXT_SECONDARY)
+              .margin({ top: 12 })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else if (this.isEmpty) {
+          this.EmptyView()
+        } else {
+          Scroll() {
+            Column({ space: 12 }) {
+              // 统计信息
+              Row({ space: 16 }) {
+                Column({ space: 4 }) {
+                  Text(`${this.stats.totalCount}`)
+                    .fontSize(FontSizes.LARGE)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(Colors.PRIMARY)
+                  Text('总检测次数')
+                    .fontSize(FontSizes.SMALL)
+                    .fontColor(Colors.TEXT_SECONDARY)
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Center)
 
-              Column({ space: 4 }) {
-                Text(`${this.stats.diseaseCount}`)
-                  .fontSize(FontSizes.LARGE)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(Colors.ERROR)
-                Text('病害样本')
-                  .fontSize(FontSizes.TINY)
-                  .fontColor(Colors.TEXT_SECONDARY)
+                Column({ space: 4 }) {
+                  Text(`${this.stats.healthyCount}`)
+                    .fontSize(FontSizes.LARGE)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(Colors.SUCCESS)
+                  Text('健康')
+                    .fontSize(FontSizes.SMALL)
+                    .fontColor(Colors.TEXT_SECONDARY)
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Center)
+
+                Column({ space: 4 }) {
+                  Text(`${this.stats.diseaseCount}`)
+                    .fontSize(FontSizes.LARGE)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(Colors.ERROR)
+                  Text('病害')
+                    .fontSize(FontSizes.SMALL)
+                    .fontColor(Colors.TEXT_SECONDARY)
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Center)
               }
-              .layoutWeight(1)
+              .width('100%')
+              .padding(16)
+              .backgroundColor(Colors.SURFACE)
+              .borderRadius(12)
+
+              // 历史记录列表
+              ForEach(this.historyList, (item: DetectionRecord) => {
+                this.HistoryItemBuilder(item)
+              }, (item: DetectionRecord) => item.id)
+
+              // 底部间距
+              Column()
+                .height(20)
             }
             .width('100%')
             .padding(Spacing.MEDIUM)
-            .backgroundColor(Colors.SURFACE)
-            .borderRadius(12)
-
-            // 历史记录列表
-            ForEach(this.historyList, (item: DetectionRecord) => {
-              this.HistoryItemBuilder(item)
-            }, (item: DetectionRecord) => item.id)
-
-            // 底部间距
-            Column()
-              .height(20)
           }
-          .width('100%')
-          .padding(Spacing.MEDIUM)
+          .layoutWeight(1)
+          .scrollable(ScrollDirection.Vertical)
+          .scrollBar(BarState.Auto)
         }
-        .layoutWeight(1)
-        .scrollable(ScrollDirection.Vertical)
-        .scrollBar(BarState.Auto)
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(Colors.BACKGROUND)
+      
+      // 图片预览弹窗
+      if (this.showImagePreview) {
+        this.ImagePreviewDialog()
       }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(Colors.BACKGROUND)
+  }
+
+  // 图片预览弹窗组件
+  @Builder
+  ImagePreviewDialog() {
+    Stack() {
+      // 背景遮罩
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(Color.Black)
+        .opacity(0.8)
+        .onClick(() => {
+          this.showImagePreview = false;
+          console.info('[DetectionHistory] 📷 关闭图片预览');
+        })
+
+      // 图片内容
+      Column() {
+        Image(this.previewImageUrl)
+          .width('90%')
+          .height('80%')
+          .objectFit(ImageFit.Contain)
+          .borderRadius(8)
+          .onClick(() => {
+            // 点击图片也关闭预览
+            this.showImagePreview = false;
+            console.info('[DetectionHistory] 📷 点击图片关闭预览');
+          })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
   }
 }
 

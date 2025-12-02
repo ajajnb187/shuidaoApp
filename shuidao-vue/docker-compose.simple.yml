@@ -1,0 +1,11 @@
+services:
+  shuidao-vue:
+    container_name: shuidao-vue
+    build:
+      context: .
+      dockerfile: Dockerfile.simple
+    image: shuidao-vue:latest
+    network_mode: "host"
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai

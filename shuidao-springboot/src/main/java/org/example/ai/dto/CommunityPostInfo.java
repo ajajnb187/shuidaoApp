@@ -1,9 +1,8 @@
 package org.example.ai.dto;
 
-import lombok.Data;
-
-import java.time.LocalDateTime;
 import java.util.List;
+
+import lombok.Data;
 
 /**
  * 社区帖子信息DTO
@@ -62,6 +61,11 @@ public class CommunityPostInfo {
     private String location;
 
     /**
+     * 检测结果原始文本（AI检测输出的病虫害名称和置信度信息）
+     */
+    private String detectionResult;
+
+    /**
      * 点赞数
      */
     private Integer likes;
@@ -90,6 +94,11 @@ public class CommunityPostInfo {
      * 是否精华
      */
     private Boolean isFeatured;
+
+    /**
+     * 是否私密（仅自己可见）：AI检测到敏感内容时自动设置
+     */
+    private Boolean isPrivate;
 
     /**
      * 是否可见（管理员功能）

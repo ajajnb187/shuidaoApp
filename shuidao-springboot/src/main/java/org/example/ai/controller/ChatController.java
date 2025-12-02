@@ -91,11 +91,8 @@ public class ChatController {
             log.info("✅ 已从SaToken获取用户ID: {}", tempUserId);
         } catch (Exception e) {
             log.warn("⚠️ 用户未登录: {}, AI诊断将继续但不保存检测记录", e.getMessage());
-            tempUserId = null;
         }
-        
-        final Long userId = tempUserId;
-        
+
         // 构建增强消息
         String enhancedMessage = buildEnhancedMessage(message);
         
@@ -114,6 +111,8 @@ public class ChatController {
         
         // 收集完整结果用于保存
         StringBuilder fullResult = new StringBuilder();
+        // 🔥 关键：标记是否被取消
+        java.util.concurrent.atomic.AtomicBoolean wasCancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
         
         return aiStream
             .doOnNext(chunk -> {
@@ -139,24 +138,34 @@ public class ChatController {
                     }
                 }
             })
+            .doOnCancel(() -> {
+                // 🔥 用户打断时设置取消标志
+                wasCancelled.set(true);
+                log.warn("⏹️ 用户打断AI响应，不保存不完整的消息 - 会话ID: {}", conversationId);
+            })
             .doOnComplete(() -> {
-                log.info("WebFlux真流式响应完成");
-                // 异步保存会话消息（不阻塞响应）
-                if (fullResult.length() > 0) {
-                    CompletableFuture.runAsync(() -> {
-                        try {
-                            // 🔥 纯AI接口，只保存会话消息，不保存检测记录
-                            if (conversationId != null && !conversationId.trim().isEmpty()) {
-                                conversationService.addMessage(conversationId, "user", message);
-                                conversationService.addMessage(conversationId, "ai", fullResult.toString());
-                                log.info("✅ 会话消息已保存 - 会话ID: {}", conversationId);
-                            } else {
-                                log.info("ℹ️ 无会话ID，跳过会话消息保存");
+                // 🔥 关键：只有在未被取消时才保存消息
+                if (!wasCancelled.get()) {
+                    log.info("WebFlux真流式响应完成");
+                    // 异步保存会话消息（不阻塞响应）
+                    if (fullResult.length() > 0) {
+                        CompletableFuture.runAsync(() -> {
+                            try {
+                                // 🔥 纯AI接口，只保存会话消息，不保存检测记录
+                                if (conversationId != null && !conversationId.trim().isEmpty()) {
+                                    conversationService.addMessage(conversationId, "user", message);
+                                    conversationService.addMessage(conversationId, "ai", fullResult.toString());
+                                    log.info("✅ 会话消息已保存 - 会话ID: {}", conversationId);
+                                } else {
+                                    log.info("ℹ️ 无会话ID，跳过会话消息保存");
+                                }
+                            } catch (Exception e) {
+                                log.error("❌ 异步保存会话消息失败", e);
                             }
-                        } catch (Exception e) {
-                            log.error("❌ 异步保存会话消息失败", e);
-                        }
-                    });
+                        });
+                    }
+                } else {
+                    log.warn("⚠️ 检测到取消标志，跳过保存消息 - 会话ID: {}", conversationId);
                 }
             })
             .doOnError(error -> log.error("WebFlux真流式响应异常", error))

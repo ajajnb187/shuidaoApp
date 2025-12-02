@@ -12,7 +12,7 @@ CREATE TABLE `sys_user` (
   `nickname` varchar(50) NOT NULL COMMENT '昵称',
   `phone` varchar(20) DEFAULT NULL COMMENT '手机号',
   `email` varchar(100) DEFAULT NULL COMMENT '邮箱',
-  `avatar` varchar(255) DEFAULT NULL COMMENT '头像URL',
+  `avatar` varchar(500) DEFAULT NULL COMMENT '头像URL（MinIO预签名URL较长）',
   `address` varchar(200) DEFAULT NULL COMMENT '用户地址（城市，供AI天气查询使用）',
   `status` tinyint DEFAULT 1 COMMENT '状态：1正常，0禁用',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',

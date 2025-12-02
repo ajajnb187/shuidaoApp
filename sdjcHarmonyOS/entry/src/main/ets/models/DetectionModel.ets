@@ -88,6 +88,7 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   isLoading?: boolean;
+  imageUrl?: string;  // 🔥 检测图片URL（MinIO存储）
 }
 
 // 聊天会话

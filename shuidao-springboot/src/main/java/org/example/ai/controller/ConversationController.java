@@ -188,12 +188,13 @@ public class ConversationController {
             @RequestBody Map<String, String> request) {
         String messageType = request.get("messageType");
         String content = request.get("content");
+        String imageUrl = request.get("imageUrl");  // 🔥 新增：接收图片URL
         
-        log.info("收到保存消息请求 - 会话ID: {}, 类型: {}, 内容长度: {}", 
-                conversationId, messageType, content != null ? content.length() : 0);
+        log.info("收到保存消息请求 - 会话ID: {}, 类型: {}, 内容长度: {}, 图片URL: {}", 
+                conversationId, messageType, content != null ? content.length() : 0, imageUrl);
         
         try {
-            conversationService.addMessage(conversationId, messageType, content);
+            conversationService.addMessage(conversationId, messageType, content, imageUrl);
             
             Map<String, Object> response = new HashMap<>();
             response.put("success", true);

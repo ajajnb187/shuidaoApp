@@ -109,10 +109,10 @@ struct ChangePassword {
       Column() {
         // 顶部导航栏
         Row() {
-          Text('◀')
-            .fontSize(FontSizes.LARGE)
-            .fontColor(Colors.PRIMARY)
-            .padding(8)
+          Image($r('app.media.Return'))
+            .width(24)
+            .height(24)
+            .fillColor(Colors.PRIMARY)
             .onClick(() => {
               router.back({
                 url: 'pages/MainTabs'

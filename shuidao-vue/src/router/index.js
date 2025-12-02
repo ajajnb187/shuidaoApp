@@ -31,22 +31,8 @@ const routes = [
       {
         path: 'community',
         name: 'Community',
-        redirect: '/community/posts',
-        meta: { title: '社区管理', icon: 'ChatDotRound' },
-        children: [
-          {
-            path: 'posts',
-            name: 'CommunityPosts',
-            component: () => import('@/views/community/Posts.vue'),
-            meta: { title: '帖子管理' }
-          },
-              {
-            path: 'topics',
-            name: 'CommunityTopics',
-            component: () => import('@/views/community/Topics.vue'),
-            meta: { title: '话题管理' }
-          }
-        ]
+        component: () => import('@/views/community/Posts.vue'),
+        meta: { title: '社区管理', icon: 'ChatDotRound' }
       },
       {
         path: 'detection',

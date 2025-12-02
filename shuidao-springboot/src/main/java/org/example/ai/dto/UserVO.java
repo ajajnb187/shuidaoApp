@@ -1,8 +1,8 @@
 package org.example.ai.dto;
 
-import lombok.Data;
-
 import java.time.LocalDateTime;
+
+import lombok.Data;
 
 /**
  * 用户信息VO - 简化版
@@ -49,6 +49,11 @@ public class UserVO {
      * 状态：1正常，0禁用
      */
     private Integer status;
+
+    /**
+     * 角色：ADMIN管理员, USER普通用户
+     */
+    private String role;
 
     /**
      * 创建时间（加入时间）

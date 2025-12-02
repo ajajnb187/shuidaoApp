@@ -50,7 +50,7 @@ export struct ImageSelector {
         .margin({ bottom: 16 })
 
       // 操作按钮
-      Row({ space: 16 }) {
+      Row({ space: 16 }) {消息提
         Button('选择图片')
           .fontSize(16)
           .backgroundColor('#007DFF')

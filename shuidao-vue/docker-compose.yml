@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  shuidao-vue:
+    container_name: shuidao-vue
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: shuidao-vue:latest
+    ports:
+      - "80:80"
+    restart: unless-stopped
+    networks:
+      - shuidao-network
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      # 可选：挂载nginx日志到宿主机
+      - ./logs/nginx:/var/log/nginx
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  shuidao-network:
+    external: true

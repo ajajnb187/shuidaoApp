@@ -6,6 +6,7 @@ import { ApiService } from '../../services/ApiService';
 import { Colors, FontSizes, Spacing, Routes } from '../../constants/AppConstants';
 import { CustomButton, ButtonType, ButtonSize } from '../../components/common/CustomButton';
 import { ImageUtils, DateUtils } from '../../utils/CommonUtils';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 @Component
 export struct Profile {
@@ -131,6 +132,16 @@ export struct Profile {
     });
   }
 
+  // 跳转到我的帖子
+  private goToMyPosts() {
+    console.info('[Profile] 跳转到我的帖子页面');
+    router.pushUrl({
+      url: 'pages/profile/MyPosts'
+    }).catch((error: Error) => {
+      console.error('[Profile] 跳转失败:', error);
+    });
+  }
+
   // 跳转到检测历史
   private goToDetectionHistory() {
     console.info('[Profile] 跳转到检测历史页面');
@@ -169,7 +180,7 @@ export struct Profile {
           // 头像和基本信息
           Row({ space: 16 }) {
             // 用户头像
-            Image(this.currentUser?.avatar || ImageUtils.getDefaultAvatar(this.currentUser?.username || ''))
+            Image(ImageUrlHelper.convertToAccessibleUrl(this.currentUser?.avatar, '[Profile-Avatar]') || ImageUtils.getDefaultAvatar(this.currentUser?.username || ''))
               .width(80)
               .height(80)
               .borderRadius(40)
@@ -314,6 +325,33 @@ export struct Profile {
           .enabled(true)
           .onClick(() => {
             this.goToFavorites();
+          })
+
+          Divider()
+            .color(Colors.DIVIDER)
+
+          // 我的帖子
+          Row({ space: 12 }) {
+            Text('📝')
+              .fontSize(FontSizes.LARGE)
+
+            Text('我的帖子')
+              .fontSize(FontSizes.MEDIUM)
+              .fontColor(Colors.TEXT_PRIMARY)
+              .layoutWeight(1)
+
+            Text('>')
+              .fontSize(FontSizes.MEDIUM)
+              .fontColor(Colors.TEXT_DISABLED)
+          }
+          .width('100%')
+          .height(56)
+          .padding({ left: Spacing.MEDIUM, right: Spacing.MEDIUM })
+          .backgroundColor(Colors.SURFACE)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .enabled(true)
+          .onClick(() => {
+            this.goToMyPosts();
           })
 
           Divider()

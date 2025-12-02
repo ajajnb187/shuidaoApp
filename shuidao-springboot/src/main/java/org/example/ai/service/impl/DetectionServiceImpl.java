@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,7 @@ public class DetectionServiceImpl implements DetectionService {
         Page<DetectionRecord> pageParam = new Page<>(page, size);
         LambdaQueryWrapper<DetectionRecord> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(DetectionRecord::getUserId, userId)
+                .eq(DetectionRecord::getIsDeleted, 0)  // 只查询未删除的记录
                 .orderByDesc(DetectionRecord::getDetectTime);
         
         Page<DetectionRecord> recordPage = detectionRecordMapper.selectPage(pageParam, queryWrapper);
@@ -95,23 +97,29 @@ public class DetectionServiceImpl implements DetectionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DetectionRecordDTO createDetectionRecord(Long userId, DetectionRecordDTO recordDTO) {
-        log.info("=====DetectionService创建检测记录=====");
-        log.info("userId: {}", userId);
-        log.info("病害名称: {}", recordDTO.getDiseaseName());
-        log.info("图片URL(DTO): {}", recordDTO.getImageUrl());
+        log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        log.info("🔥 DetectionService.createDetectionRecord 开始");
+        log.info("🔍 userId: [{}]", userId);
+        log.info("🔍 DTO病害名称: [{}]", recordDTO.getDiseaseName());
+        log.info("🔍 DTO置信度: [{}]", recordDTO.getConfidence());
+        log.info("🔍 DTO严重程度: [{}]", recordDTO.getSeverity());
+        log.info("🔍 DTO图片URL: [{}]", recordDTO.getImageUrl());
         
         DetectionRecord record = new DetectionRecord();
         BeanUtils.copyProperties(recordDTO, record);
         record.setUserId(userId);
         
-        log.info("🔍 Entity字段检查:");
-        log.info("   - userId: {}", record.getUserId());
-        log.info("   - userQuestion: {}", record.getUserQuestion());
-        log.info("   - aiDiagnosis: {}", record.getAiDiagnosis());
-        log.info("   - diseaseName: {}", record.getDiseaseName());
-        log.info("   - severity: {}", record.getSeverity());
-        log.info("   - imageUrl: {}", record.getImageUrl());
-        log.info("   - detectTime: {}", record.getDetectTime());
+        log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        log.info("� BeanUtils.copyProperties 完成后，Entity字段:");
+        log.info("🔍 Entity.userId: [{}]", record.getUserId());
+        log.info("🔍 Entity.userQuestion: [{}]", record.getUserQuestion());
+        log.info("🔍 Entity.aiDiagnosis: [{}]", record.getAiDiagnosis());
+        log.info("🔍 Entity.diseaseName: [{}] ⬅️⬅️⬅️ 关键字段", record.getDiseaseName());
+        log.info("🔍 Entity.diseaseType: [{}]", record.getDiseaseType());
+        log.info("🔍 Entity.severity: [{}]", record.getSeverity());
+        log.info("🔍 Entity.confidence: [{}]", record.getConfidenceLevel());
+        log.info("🔍 Entity.imageUrl: [{}]", record.getImageUrl());
+        log.info("🔍 Entity.detectTime: [{}]", record.getDetectTime());
         
         if (record.getDetectTime() == null) {
             record.setDetectTime(LocalDateTime.now());
@@ -127,27 +135,58 @@ public class DetectionServiceImpl implements DetectionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteDetectionRecord(Long userId, Long recordId) {
-        log.info("删除检测记录, userId={}, recordId={}", userId, recordId);
+        log.info("🗑️ 用户软删除检测记录, userId={}, recordId={}", userId, recordId);
         
+        // 查询记录是否存在且属于该用户
         LambdaQueryWrapper<DetectionRecord> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(DetectionRecord::getId, recordId)
-                .eq(DetectionRecord::getUserId, userId);
+                .eq(DetectionRecord::getUserId, userId)
+                .eq(DetectionRecord::getIsDeleted, 0);
         
-        int rows = detectionRecordMapper.delete(queryWrapper);
-        if (rows == 0) {
+        DetectionRecord record = detectionRecordMapper.selectOne(queryWrapper);
+        if (record == null) {
             throw new RuntimeException("检测记录不存在或无权删除");
         }
+        
+        // 软删除：设置is_deleted=1
+        record.setIsDeleted(1);
+        int rows = detectionRecordMapper.updateById(record);
+        log.info("✅ 软删除成功，影响行数: {}", rows);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void batchDeleteDetectionRecords(Long userId, List<Long> recordIds) {
+        log.info("🗑️ 用户批量软删除检测记录, userId={}, recordIds={}", userId, recordIds);
+        
+        if (recordIds == null || recordIds.isEmpty()) {
+            return;
+        }
+        
+        // 批量更新is_deleted=1
+        LambdaUpdateWrapper<DetectionRecord> updateWrapper = new LambdaUpdateWrapper<>();
+        updateWrapper.eq(DetectionRecord::getUserId, userId)
+                .in(DetectionRecord::getId, recordIds)
+                .eq(DetectionRecord::getIsDeleted, 0)
+                .set(DetectionRecord::getIsDeleted, 1);
+        
+        int rows = detectionRecordMapper.update(null, updateWrapper);
+        log.info("✅ 批量软删除成功，影响行数: {}", rows);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void clearUserDetectionHistory(Long userId) {
-        log.info("清空用户检测历史, userId={}", userId);
+        log.info("🗑️ 清空用户检测历史（软删除）, userId={}", userId);
         
-        LambdaQueryWrapper<DetectionRecord> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(DetectionRecord::getUserId, userId);
+        // 软删除：将该用户所有未删除记录设置为已删除
+        LambdaUpdateWrapper<DetectionRecord> updateWrapper = new LambdaUpdateWrapper<>();
+        updateWrapper.eq(DetectionRecord::getUserId, userId)
+                .eq(DetectionRecord::getIsDeleted, 0)
+                .set(DetectionRecord::getIsDeleted, 1);
         
-        detectionRecordMapper.delete(queryWrapper);
+        int rows = detectionRecordMapper.update(null, updateWrapper);
+        log.info("✅ 清空历史成功，软删除行数: {}", rows);
     }
 
     /**
@@ -175,8 +214,8 @@ public class DetectionServiceImpl implements DetectionService {
             }
         }
         
-        log.debug("转换DTO完成 - 病害名称: {}, 类型: {}, 严重程度: {}, 用户: {}", 
-            dto.getDiseaseName(), dto.getDiseaseType(), dto.getSeverity(), dto.getUserName());
+        log.info("🔄 转换DTO完成 - 记录ID: {}, 病害名称: {}, 病害类型: {}, 严重程度: {}, 用户: {}", 
+            dto.getId(), dto.getDiseaseName(), dto.getDiseaseType(), dto.getSeverity(), dto.getUserName());
         
         return dto;
     }
@@ -184,16 +223,22 @@ public class DetectionServiceImpl implements DetectionService {
     // ============ 管理员功能实现 ============
 
     @Override
-    public Page<DetectionRecordDTO> getAllDetectionRecords(int page, int size, String diseaseName, String startDate, String endDate) {
-        log.info("管理员获取所有检测记录 - 页码: {}, 大小: {}, 病虫害: {}, 日期范围: {} - {}", 
-            page, size, diseaseName, startDate, endDate);
-        
-        // 🔍 DEBUG: 直接查询所有记录看看有多少
-        Long directCount = detectionRecordMapper.selectCount(null);
-        log.info("🔍 数据库中detection_records表总记录数（无条件）: {}", directCount);
+    public Page<DetectionRecordDTO> getAllDetectionRecords(int page, int size, String diseaseName, String startDate, String endDate, Boolean showDeleted) {
+        log.info("管理员获取所有检测记录 - 页码: {}, 大小: {}, 病虫害: {}, 日期范围: {} - {}, 显示已删除: {}", 
+            page, size, diseaseName, startDate, endDate, showDeleted);
         
         Page<DetectionRecord> pageParam = new Page<>(page, size);
         LambdaQueryWrapper<DetectionRecord> queryWrapper = new LambdaQueryWrapper<>();
+        
+        // is_deleted筛选（管理员可选择是否查看已删除记录）
+        if (showDeleted != null && !showDeleted) {
+            // 只查看未删除的记录
+            queryWrapper.eq(DetectionRecord::getIsDeleted, 0);
+        } else if (showDeleted != null && showDeleted) {
+            // 只查看已删除的记录
+            queryWrapper.eq(DetectionRecord::getIsDeleted, 1);
+        }
+        // showDeleted为null时查询所有记录（包括已删除和未删除）
         
         // 病虫害名称筛选
         if (diseaseName != null && !diseaseName.isEmpty()) {
@@ -220,6 +265,14 @@ public class DetectionServiceImpl implements DetectionService {
         log.info("   - recordPage.getTotal() = {}", recordPage.getTotal());
         log.info("   - recordPage.getRecords().size() = {}", recordPage.getRecords().size());
         log.info("   - recordPage.getPages() = {}", recordPage.getPages());
+        
+        // 🔍 DEBUG: 打印每条记录的病害名称
+        log.info("🔍 查询到的记录详情:");
+        for (int i = 0; i < recordPage.getRecords().size(); i++) {
+            DetectionRecord record = recordPage.getRecords().get(i);
+            log.info("   记录[{}] - ID: {}, 病害名称(diseaseName): {}, 病害类型(diseaseType): {}, 严重程度: {}", 
+                i + 1, record.getId(), record.getDiseaseName(), record.getDiseaseType(), record.getSeverity());
+        }
         
         // 手动计算总数（如果MyBatis-Plus的count有问题）
         long actualTotal = recordPage.getRecords().size();
@@ -276,12 +329,12 @@ public class DetectionServiceImpl implements DetectionService {
         Long thisMonthDetections = detectionRecordMapper.selectCount(monthQuery);
         stats.put("thisMonthDetections", thisMonthDetections);
         
-        // 病害类型分布
+        // 病害名称分布（按病害名称统计，如"稻瘟病"、"东格鲁病毒病"等）
         java.util.Map<String, Long> diseaseDistribution = new java.util.HashMap<>();
         List<DetectionRecord> allRecords = detectionRecordMapper.selectList(null);
         for (DetectionRecord record : allRecords) {
-            String diseaseType = record.getDiseaseType() != null ? record.getDiseaseType() : "未知";
-            diseaseDistribution.put(diseaseType, diseaseDistribution.getOrDefault(diseaseType, 0L) + 1);
+            String diseaseName = record.getDiseaseName() != null ? record.getDiseaseName() : "未知";
+            diseaseDistribution.put(diseaseName, diseaseDistribution.getOrDefault(diseaseName, 0L) + 1);
         }
         stats.put("diseaseDistribution", diseaseDistribution);
         
@@ -544,6 +597,41 @@ public class DetectionServiceImpl implements DetectionService {
         // objectName格式: uuid_originalname.jpg
         int underscoreIndex = objectName.indexOf('_');
         return objectName.substring(underscoreIndex + 1);
+    }
+
+    // ============ 管理员硬删除和恢复功能 ============
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void adminBatchDeleteRecords(List<Long> recordIds) {
+        log.info("🗑️ 管理员批量物理删除检测记录, recordIds={}", recordIds);
+        
+        if (recordIds == null || recordIds.isEmpty()) {
+            return;
+        }
+        
+        // 物理删除：直接从数据库删除
+        int rows = detectionRecordMapper.deleteBatchIds(recordIds);
+        log.info("✅ 管理员物理删除成功，删除行数: {}", rows);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void restoreDeletedRecords(List<Long> recordIds) {
+        log.info("♻️ 管理员恢复已删除记录, recordIds={}", recordIds);
+        
+        if (recordIds == null || recordIds.isEmpty()) {
+            return;
+        }
+        
+        // 恢复：将is_deleted设置为0
+        LambdaUpdateWrapper<DetectionRecord> updateWrapper = new LambdaUpdateWrapper<>();
+        updateWrapper.in(DetectionRecord::getId, recordIds)
+                .eq(DetectionRecord::getIsDeleted, 1)
+                .set(DetectionRecord::getIsDeleted, 0);
+        
+        int rows = detectionRecordMapper.update(null, updateWrapper);
+        log.info("✅ 恢复记录成功，影响行数: {}", rows);
     }
 }
 

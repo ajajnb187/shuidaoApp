@@ -3,12 +3,17 @@ import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { Colors, FontSizes, Spacing } from '../../constants/AppConstants';
 import { ApiService, DetectionRecord } from '../../services/ApiService';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 @Entry
 @Component
 struct DetectionDetail {
   @State record: DetectionRecord | null = null;
   @State isLoading: boolean = true;
+  
+  // 图片预览相关
+  @State showImagePreview: boolean = false;
+  @State previewImageUrl: string = '';
   
   private apiService = ApiService.getInstance();
   private recordId: string | number = '';
@@ -105,18 +110,21 @@ struct DetectionDetail {
   }
 
   build() {
-    Column() {
-      // 顶部导航栏
-      Row() {
-        Text('◀')
-          .fontSize(24)
-          .fontColor(Colors.PRIMARY)
-          .onClick(() => {
-            this.goBack();
-          })
+    Stack() {
+      // 主要内容
+      Column() {
+        // 顶部导航栏
+        Row() {
+          Image($r('app.media.Return'))
+            .width(24)
+            .height(24)
+            .fillColor(Colors.PRIMARY)
+            .onClick(() => {
+              this.goBack();
+            })
 
-        Text('检测详情')
-          .fontSize(FontSizes.EXTRA_LARGE)
+          Text('检测详情')
+            .fontSize(FontSizes.EXTRA_LARGE)
           .fontWeight(FontWeight.Bold)
           .fontColor(Colors.TEXT_PRIMARY)
           .layoutWeight(1)
@@ -147,11 +155,37 @@ struct DetectionDetail {
           Column({ space: 16 }) {
             // 检测图片（如果有）
             if (this.record.imageUrl) {
-              Image(this.record.imageUrl)
-                .width('100%')
-                .height(200)
-                .objectFit(ImageFit.Cover)
-                .borderRadius(12)
+              Column({ space: 8 }) {
+                // 🔥 使用代理URL显示图片
+                Image(ImageUrlHelper.convertToAccessibleUrl(this.record.imageUrl, '[DetectionDetail-Image]'))
+                  .width('100%')
+                  .aspectRatio(1.2) // 16:10 比例
+                  .objectFit(ImageFit.Cover)
+                  .borderRadius(12)
+                  .backgroundColor('#F5F5F5')
+                  .onClick(() => {
+                    // 点击图片放大预览
+                    const proxyUrl = ImageUrlHelper.convertToAccessibleUrl(this.record?.imageUrl, '[DetectionDetail-Preview]');
+                    if (proxyUrl) {
+                      this.previewImageUrl = proxyUrl;
+                      this.showImagePreview = true;
+                      console.info('[DetectionDetail] 📷 预览检测图片:', this.previewImageUrl);
+                    }
+                  })
+                  .shadow({
+                    radius: 8,
+                    color: 'rgba(0,0,0,0.1)',
+                    offsetX: 0,
+                    offsetY: 2
+                  })
+                
+                // 图片说明
+                Text('点击查看大图')
+                  .fontSize(FontSizes.SMALL)
+                  .fontColor(Colors.TEXT_DISABLED)
+                  .textAlign(TextAlign.Center)
+              }
+              .width('100%')
             } else {
               Column() {
                 Text('🌾')
@@ -267,10 +301,55 @@ struct DetectionDetail {
         .scrollable(ScrollDirection.Vertical)
         .scrollBar(BarState.Auto)
       }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(Colors.BACKGROUND)
+      
+      // 🔥 图片预览弹窗
+      if (this.showImagePreview) {
+        this.ImagePreviewDialog()
+      }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(Colors.BACKGROUND)
+  }
+
+  // 图片预览弹窗组件
+  @Builder
+  ImagePreviewDialog() {
+    Stack() {
+      // 背景遮罩
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(Color.Black)
+        .opacity(0.8)
+        .onClick(() => {
+          this.showImagePreview = false;
+          console.info('[DetectionDetail] 📷 关闭图片预览');
+        })
+
+      // 图片内容
+      Column() {
+        Image(this.previewImageUrl)
+          .width('90%')
+          .height('80%')
+          .objectFit(ImageFit.Contain)
+          .borderRadius(8)
+          .onClick(() => {
+            // 点击图片也关闭预览
+            this.showImagePreview = false;
+            console.info('[DetectionDetail] 📷 点击图片关闭预览');
+          })
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
   }
 }
 

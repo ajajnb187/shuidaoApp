@@ -1,0 +1,23 @@
+{
+  "network-security-config": {
+    "domain-config": [
+      {
+        "domains": [
+          {
+            "include-subdomains": true,
+            "name": "10.0.2.2"
+          },
+          {
+            "include-subdomains": true,
+            "name": "localhost"
+          },
+          {
+            "include-subdomains": true,
+            "name": "119.91.136.214"
+          }
+        ],
+        "cleartextTrafficPermitted": true
+      }
+    ]
+  }
+}

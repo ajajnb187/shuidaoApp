@@ -1,5 +1,6 @@
 package org.example.ai.controller;
 
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,7 +10,10 @@ import org.example.ai.dto.DetectionRecordDTO;
 import org.example.ai.dto.DetectionStatsDTO;
 import org.example.ai.service.DetectionService;
 import org.example.ai.service.MinioService;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -184,8 +188,9 @@ public class DetectionController {
                description = "上传Base64编码的病虫害检测图片到MinIO存储，返回图片访问URL")
     @PostMapping("/upload-image-base64")
     public ApiResponse<Map<String, String>> uploadDetectionImageBase64(@RequestBody Map<String, String> request) {
-        log.info("=====收到Base64图片上传请求=====");
-        log.info("请求体keys: {}", request != null ? request.keySet() : "null");
+        log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        log.info("🔥 收到Base64图片上传请求");
+        log.info("🔍 请求体keys: {}", request != null ? request.keySet() : "null");
         
         try {
             // 使用SaToken获取当前登录用户ID
@@ -255,14 +260,14 @@ public class DetectionController {
             // 直接上传字节数组到MinIO
             String objectName = minioService.uploadDetectionImageBytes(imageBytes, fileName);
             
-            // 生成访问URL（7天有效）
-            String imageUrl = minioService.getDetectionImageUrl(objectName, 7 * 24 * 60 * 60);
+            // 🔥 返回代理URL（支持模拟器和真机动态切换）
+            String proxyUrl = "/api/detection/image-proxy/" + objectName;
             
-            log.info("✅ 图片上传成功 - 对象名: {}, URL: {}", objectName, imageUrl);
+            log.info("✅ 图片上传成功 - 对象名: {}, 代理URL: {}", objectName, proxyUrl);
 
             Map<String, String> result = new HashMap<>();
             result.put("objectName", objectName);
-            result.put("imageUrl", imageUrl);
+            result.put("imageUrl", proxyUrl);  // 返回相对路径，客户端自动补全
             result.put("originalName", fileName);
 
             return ApiResponse.success(result);
@@ -301,14 +306,14 @@ public class DetectionController {
             // 上传到MinIO检测图片专用bucket
             String objectName = minioService.uploadDetectionImage(file, file.getOriginalFilename());
             
-            // 生成访问URL（7天有效）
-            String imageUrl = minioService.getDetectionImageUrl(objectName, 7 * 24 * 60 * 60);
+            // 🔥 返回代理URL（支持模拟器和真机动态切换）
+            String proxyUrl = "/api/detection/image-proxy/" + objectName;
             
-            log.info("✅ 图片上传成功 - 对象名: {}, URL: {}", objectName, imageUrl);
+            log.info("✅ 图片上传成功 - 对象名: {}, 代理URL: {}", objectName, proxyUrl);
 
             Map<String, String> result = new HashMap<>();
             result.put("objectName", objectName);
-            result.put("imageUrl", imageUrl);
+            result.put("imageUrl", proxyUrl);  // 返回相对路径，客户端自动补全
             result.put("originalName", file.getOriginalFilename());
 
             return ApiResponse.success(result);
@@ -381,6 +386,45 @@ public class DetectionController {
             } catch (Exception ex) {
                 log.error("写入错误响应失败", ex);
             }
+        }
+    }
+    
+    /**
+     * 图片代理接口 - 解决HarmonyOS模拟器无法直接访问MinIO的问题
+     * 前端通过此接口访问MinIO图片，后端负责转发
+     */
+    @Operation(summary = "获取检测图片", description = "通过代理获取MinIO中的检测图片（用于HarmonyOS模拟器）")
+    @GetMapping("/image-proxy/{objectName:.+}")
+    public ResponseEntity<InputStreamResource> getDetectionImage(
+            @Parameter(description = "MinIO对象名称") @PathVariable String objectName) {
+        try {
+            log.info("📷 图片代理请求 - 对象名: {}", objectName);
+            
+            // 从MinIO下载图片
+            InputStream inputStream = minioService.downloadDetectionImage(objectName);
+            
+            // 根据文件扩展名确定Content-Type
+            String contentType = "image/jpeg"; // 默认
+            if (objectName.toLowerCase().endsWith(".png")) {
+                contentType = "image/png";
+            } else if (objectName.toLowerCase().endsWith(".jpg") || objectName.toLowerCase().endsWith(".jpeg")) {
+                contentType = "image/jpeg";
+            } else if (objectName.toLowerCase().endsWith(".gif")) {
+                contentType = "image/gif";
+            }
+            
+            // 返回图片流
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.parseMediaType(contentType));
+            headers.setCacheControl("max-age=31536000"); // 缓存1年
+            
+            return ResponseEntity.ok()
+                    .headers(headers)
+                    .body(new InputStreamResource(inputStream));
+                    
+        } catch (Exception e) {
+            log.error("❌ 获取检测图片失败 - 对象名: {}", objectName, e);
+            return ResponseEntity.notFound().build();
         }
     }
 }

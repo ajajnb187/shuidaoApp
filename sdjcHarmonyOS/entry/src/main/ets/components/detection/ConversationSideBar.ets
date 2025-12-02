@@ -32,6 +32,7 @@ export struct ConversationSideBar {
   // 回调函数
   onSelectConversation?: (conversationId: string) => void;
   onCreateNewConversation?: (title: string) => Promise<string | null>;
+  onDeleteConversation?: (conversationId: string) => Promise<boolean>;
   onCloseSidebar?: () => void;
 
   // 简单的时间格式化
@@ -296,18 +297,42 @@ export struct ConversationSideBar {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
+      .onClick(() => {
+        if (this.onSelectConversation) {
+          this.onSelectConversation(item.conversationId);
+        }
+      })
 
-      // 选中指示器
-      if (this.currentConversationId === item.conversationId) {
-        Text('✓')
-          .fontSize(18)
-          .fontColor(Colors.SUCCESS)
-          .fontWeight(FontWeight.Bold)
-      } else {
-        Text('›')
-          .fontSize(20)
-          .fontColor(Colors.TEXT_DISABLED)
-      }
+      // 删除按钮
+      Image($r('app.media.delete'))
+        .width(24)
+        .height(24)
+        .onClick(() => {
+          // 弹出确认对话框
+          AlertDialog.show({
+            title: '确认删除',
+            message: `确定要删除会话"${item.title}"吗？删除后将无法恢复。`,
+            primaryButton: {
+              value: '取消',
+              action: () => {
+                console.info('[ConversationSideBar] 取消删除会话');
+              }
+            },
+            secondaryButton: {
+              value: '删除',
+              fontColor: Colors.ERROR,
+              action: async () => {
+                console.info('[ConversationSideBar] 确认删除会话:', item.conversationId);
+                if (this.onDeleteConversation) {
+                  const success = await this.onDeleteConversation(item.conversationId);
+                  if (!success) {
+                    console.error('[ConversationSideBar] 删除会话失败');
+                  }
+                }
+              }
+            }
+          });
+        })
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: 12, bottom: 12 })
@@ -319,10 +344,5 @@ export struct ConversationSideBar {
       color: 'rgba(0, 0, 0, 0.1)',
       offsetY: 1
     } : undefined)
-    .onClick(() => {
-      if (this.onSelectConversation) {
-        this.onSelectConversation(item.conversationId);
-      }
-    })
   }
 }

@@ -1,12 +1,17 @@
 package org.example.ai.entity;
 
-import com.baomidou.mybatisplus.annotation.*;
+import java.io.Serializable;
+import java.time.LocalDateTime;
+
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.experimental.Accessors;
-
-import java.io.Serializable;
-import java.time.LocalDateTime;
 
 /**
  * 用户实体类
@@ -74,6 +79,12 @@ public class SysUser implements Serializable {
     private Integer status;
 
     /**
+     * 角色：ADMIN管理员, USER普通用户
+     */
+    @TableField("role")
+    private String role;
+
+    /**
      * 创建时间
      */
     @TableField(value = "create_time", fill = FieldFill.INSERT)
@@ -84,6 +95,18 @@ public class SysUser implements Serializable {
      */
     @TableField(value = "update_time", fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updateTime;
+
+    /**
+     * 华为账号OpenID（用于华为账号登录）
+     */
+    @TableField("huawei_open_id")
+    private String huaweiOpenId;
+
+    /**
+     * 华为账号UnionID（用于华为账号登录）
+     */
+    @TableField("huawei_union_id")
+    private String huaweiUnionId;
 }
 
 

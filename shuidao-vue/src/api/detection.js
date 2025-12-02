@@ -32,21 +32,32 @@ export function getDetectionRecord(recordId) {
 }
 
 /**
- * 删除检测记录
+ * 删除检测记录（用户端软删除）
  */
 export function deleteDetectionRecord(recordId) {
   return request({
-    url: `/detection/${recordId}`,
+    url: `/detection-records/${recordId}`,
     method: 'delete'
   })
 }
 
 /**
- * 清空检测历史
+ * 批量删除检测记录（用户端软删除）
+ */
+export function batchDeleteDetectionRecords(recordIds) {
+  return request({
+    url: '/detection-records/batch',
+    method: 'delete',
+    data: recordIds
+  })
+}
+
+/**
+ * 清空检测历史（用户端软删除）
  */
 export function clearDetectionHistory() {
   return request({
-    url: '/detection/clear',
+    url: '/detection-records/clear',
     method: 'delete'
   })
 }
@@ -95,6 +106,28 @@ export function exportDataset(data) {
     params: data.diseaseName ? { diseaseName: data.diseaseName } : {},
     data: data.recordIds || [],
     responseType: 'blob'
+  })
+}
+
+/**
+ * 管理员批量物理删除检测记录（不可恢复）
+ */
+export function batchDeleteRecords(recordIds) {
+  return request({
+    url: '/admin/detection/records/batch',
+    method: 'delete',
+    data: recordIds
+  })
+}
+
+/**
+ * 管理员恢复已删除的记录
+ */
+export function restoreRecords(recordIds) {
+  return request({
+    url: '/admin/detection/records/restore',
+    method: 'post',
+    data: recordIds
   })
 }
 

@@ -1,14 +1,15 @@
 package org.example.ai.mapper;
 
-import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import java.util.List;
+
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 import org.example.ai.entity.CommunityPost;
 
-import java.util.List;
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 /**
  * 社区帖子Mapper
@@ -29,11 +30,21 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{userId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{userId}",
         "WHERE cp.status = 1",
+        "AND (cp.is_private = 0 OR cp.user_id = #{userId})",
         "<if test='type != null and type != \"\"'>",
         "AND cp.type = #{type}",
         "</if>",
         "<if test='keyword != null and keyword != \"\"'>",
         "AND (cp.title LIKE CONCAT('%', #{keyword}, '%') OR cp.content LIKE CONCAT('%', #{keyword}, '%'))",
+        "</if>",
+        "<if test='location != null and location != \"\" and location != \"全国\"'>",
+        "AND (",
+        "cp.location LIKE CONCAT('%', #{location}, '%')",
+        "OR #{location} LIKE CONCAT('%', SUBSTRING_INDEX(cp.location, '省', 1), '%')",
+        "OR #{location} LIKE CONCAT('%', SUBSTRING_INDEX(cp.location, '市', 1), '%')",
+        "OR cp.location LIKE CONCAT('%', SUBSTRING_INDEX(#{location}, '省', 1), '%')",
+        "OR cp.location LIKE CONCAT('%', SUBSTRING_INDEX(#{location}, '市', 1), '%')",
+        ")",
         "</if>",
         "ORDER BY",
         "<choose>",
@@ -48,6 +59,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         @Param("userId") Long userId,
         @Param("type") String type,
         @Param("keyword") String keyword,
+        @Param("location") String location,
         @Param("orderBy") String orderBy
     );
 
@@ -62,7 +74,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN sys_user u ON cp.user_id = u.id",
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{userId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{userId}",
-        "WHERE cp.id = #{postId} AND cp.status = 1"
+        "WHERE cp.id = #{postId} AND cp.status = 1 AND (cp.is_private = 0 OR cp.user_id = #{userId})"
     })
     CommunityPost selectByIdWithUserInfo(@Param("postId") Long postId, @Param("userId") Long userId);
 
@@ -78,6 +90,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{currentUserId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{currentUserId}",
         "WHERE cp.user_id = #{authorId} AND cp.status = 1",
+        "AND (cp.is_private = 0 OR cp.user_id = #{currentUserId})",
         "ORDER BY cp.create_time DESC"
     })
     Page<CommunityPost> selectPageByAuthor(
@@ -96,6 +109,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN sys_user u ON cp.user_id = u.id",
         "INNER JOIN community_bookmarks cb ON cp.id = cb.post_id",
         "WHERE cb.user_id = #{userId} AND cp.status = 1",
+        "AND (cp.is_private = 0 OR cp.user_id = #{userId})",
         "ORDER BY cb.create_time DESC"
     })
     Page<CommunityPost> selectPageByBookmarks(Page<CommunityPost> page, @Param("userId") Long userId);
@@ -131,6 +145,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{userId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{userId}",
         "WHERE cp.status = 1",
+        "AND (cp.is_private = 0 OR cp.user_id = #{userId})",
         "AND JSON_CONTAINS(cp.tags, #{tag})",
         "ORDER BY cp.create_time DESC",
         "</script>"
@@ -158,7 +173,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN sys_user u ON cp.user_id = u.id",
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{userId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{userId}",
-        "WHERE cp.status = 1 AND cp.create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)",
+        "WHERE cp.status = 1 AND (cp.is_private = 0 OR cp.user_id = #{userId}) AND cp.create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)",
         "ORDER BY (cp.likes_count * 2 + cp.views_count) DESC",
         "LIMIT #{limit}"
     })

@@ -1,10 +1,11 @@
 package org.example.ai.config;
 
-import io.minio.MinioClient;
-import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import io.minio.MinioClient;
+import lombok.Data;
 
 /**
  * MinIO配置类
@@ -16,9 +17,14 @@ import org.springframework.context.annotation.Configuration;
 public class MinioConfig {
 
     /**
-     * MinIO服务地址
+     * MinIO服务地址（内部访问，容器间通信）
      */
     private String endpoint;
+
+    /**
+     * MinIO外部访问地址（给客户端生成预签名URL）
+     */
+    private String externalEndpoint;
 
     /**
      * 访问密钥

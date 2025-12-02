@@ -21,10 +21,10 @@ import org.example.ai.entity.ChatMessage;
 public interface ChatMessageMapper {
 
     /**
-     * 插入新消息
+     * 插入新消息（包含图片URL）
      */
-    @Insert("INSERT INTO chat_message (message_id, conversation_id, message_type, content, created_at, deleted) " +
-            "VALUES (#{messageId}, #{conversationId}, #{messageType}, #{content}, #{createdAt}, #{deleted})")
+    @Insert("INSERT INTO chat_message (message_id, conversation_id, message_type, content, image_url, created_at, deleted) " +
+            "VALUES (#{messageId}, #{conversationId}, #{messageType}, #{content}, #{imageUrl}, #{createdAt}, #{deleted})")
     int insert(ChatMessage message);
 
     /**
@@ -36,6 +36,7 @@ public interface ChatMessageMapper {
         @Result(property = "conversationId", column = "conversation_id"),
         @Result(property = "messageType", column = "message_type"),
         @Result(property = "content", column = "content"),
+        @Result(property = "imageUrl", column = "image_url"),
         @Result(property = "createdAt", column = "created_at"),
         @Result(property = "deleted", column = "deleted")
     })

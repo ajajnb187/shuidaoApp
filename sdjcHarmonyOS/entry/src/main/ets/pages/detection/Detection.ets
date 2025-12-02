@@ -3,7 +3,7 @@ import picker from '@ohos.file.picker';
 import camera from '@ohos.multimedia.camera';
 import fs from '@ohos.file.fs';
 import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
-import { common } from '@kit.AbilityKit';
+import { common, Want } from '@kit.AbilityKit';
 import image from '@ohos.multimedia.image';
 import photoAccessHelper from '@ohos.file.photoAccessHelper';
 import dataSharePredicates from '@ohos.data.dataSharePredicates';
@@ -20,8 +20,13 @@ import { Toast, ToastType } from '../../components/common/Toast';
 import { DateUtils, StringUtils } from '../../utils/CommonUtils';
 import { CustomInput } from '../../components/common/CustomInput';
 import { ClipboardUtils } from '../../utils/ClipboardUtils';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 import { ConversationSelectorDialog, ConversationItem } from '../../components/detection/ConversationSelectorDialog';
 import { ConversationSideBar } from '../../components/detection/ConversationSideBar';
+import { ParticleBackground } from '../../components/common/ParticleBackground';
+import { FallingLeavesEffect } from '../../components/common/FallingLeavesEffect';
+import { ShareDetectionData } from '../../models/CommunityModel';
+import router from '@ohos.router';
 
 // AI聊天API响应接口
 interface ChatAPIResponse {
@@ -35,6 +40,12 @@ interface ParsedMessage {
   diseases: string[];
   detectionId: string;
   originalMessage: string;
+}
+
+// 病害信息接口
+interface DiseaseInfo {
+  name: string;
+  confidence: string;
 }
 
 // 病害名称解析结果接口
@@ -63,6 +74,7 @@ interface ChatMessageApiData {
   messageId: string;
   messageType: string; // 'user', 'ai', 'system'
   content: string;
+  imageUrl?: string;  // 🔥 检测图片URL（MinIO存储）
   createdAt: string;
 }
 
@@ -110,6 +122,16 @@ export struct Detection {
   @State isLoadingConversations: boolean = false;
   @State showSideBar: boolean = false; // 控制侧边栏显示
   conversationSelectorController: CustomDialogController | null = null;
+  
+  // 标记会话是否是从首页自动创建的（用于判断是否需要自动删除空会话）
+  private isAutoCreatedFromHome: boolean = false;
+  
+  // 图片预览状态
+  @State showImagePreview: boolean = false;
+  @State previewImageUrl: string = '';
+  
+  // 分享状态映射：记录已分享的图片URL
+  @State sharedImageUrls: Set<string> = new Set();
 
   // private inferenceService = CloudInferenceService.getInstance();  // 已删除，改用 ApiService
   private apiService = ApiService.getInstance();
@@ -138,14 +160,35 @@ export struct Detection {
       this.registerRefresh(this.refreshData.bind(this));
     }
     
-    // 注册选择图片回调到父组件
+    // 注册选择图片回调到父组件（从首页跳转时自动创建会话并选择图片）
     if (this.onRegisterSelectImage) {
       this.onRegisterSelectImage(() => {
-        this.shouldAutoDetect = true;
-        console.info('[Detection] 从首页跳转，将自动开始检测');
-        this.selectImage();
+        console.info('[Detection] 从首页跳转，自动创建会话并打开相册');
+        this.autoCreateConversationAndSelectImage();
       });
-      console.info('[Detection] 选择图片回调已注册');
+      console.info('[Detection] 自动创建会话回调已注册');
+    }
+  }
+  
+  // 组件销毁时清理
+  aboutToDisappear() {
+    console.info('[Detection] aboutToDisappear - 组件销毁');
+    
+    // 如果是从首页自动创建的会话，且没有发送任何消息，则自动删除该会话
+    if (this.isAutoCreatedFromHome && this.currentSession) {
+      const sessionId = this.currentSession.sessionId;
+      // 检查是否有真实的用户消息（排除系统消息和加载消息）
+      const hasUserMessages = this.chatMessages.some(msg => 
+        msg.type === MessageType.USER && !msg.isLoading
+      );
+      
+      if (!hasUserMessages) {
+        console.info('[Detection] 自动创建的空会话，准备静默删除:', sessionId);
+        // 异步静默删除，不阻塞页面销毁，不显示提示
+        this.silentDeleteConversation(sessionId);
+      } else {
+        console.info('[Detection] 会话有消息，保留不删除');
+      }
     }
   }
   
@@ -161,6 +204,51 @@ export struct Detection {
     
     console.info('[Detection] 检测页数据刷新完成');
   }
+  
+  // 从首页自动创建会话并选择图片
+  private async autoCreateConversationAndSelectImage() {
+    console.info('[Detection] 开始自动创建会话并选择图片');
+    
+    try {
+      // 生成默认会话标题
+      const now = new Date();
+      const dateStr = `${now.getMonth() + 1}月${now.getDate()}日`;
+      const timeStr = `${now.getHours()}:${now.getMinutes().toString().padStart(2, '0')}`;
+      const defaultTitle = `${dateStr} ${timeStr} 的检测`;
+      
+      // 创建新会话
+      const response = await this.apiService.createConversation(defaultTitle, 'diagnosis');
+      if (response.success && response.data) {
+        const conversationId = (response.data as CreateConversationApiData).conversationId || '';
+        if (conversationId) {
+          console.info('[Detection] 自动创建会话成功:', conversationId);
+          
+          // 标记为从首页自动创建
+          this.isAutoCreatedFromHome = true;
+          
+          // 进入会话
+          this.currentSession = {
+            sessionId: conversationId,
+            detectionId: '',
+            messages: [],
+            createdAt: Date.now(),
+            lastActiveAt: Date.now()
+          };
+          
+          // 显示聊天窗口
+          this.showChatWindow = true;
+          
+          // 延迟打开相册，确保UI已更新
+          setTimeout(() => {
+            this.selectImageInConversation();
+          }, 500);
+        }
+      }
+    } catch (error) {
+      console.error('[Detection] 自动创建会话失败:', error);
+      this.showToastMessage('创建会话失败，请稍后重试', ToastType.ERROR);
+    }
+  }
 
   /**
    * 请求权限
@@ -172,6 +260,7 @@ export struct Detection {
       
       const permissions: Permissions[] = [
         'ohos.permission.READ_IMAGEVIDEO',
+        'ohos.permission.WRITE_IMAGEVIDEO',
         'ohos.permission.CAMERA'
       ];
 
@@ -325,13 +414,10 @@ export struct Detection {
     await this.openSideBarForConversation();
   }
 
-  // 打开侧边栏并加载会话列表
-  private async openSideBarForConversation() {
-    console.info('[Detection] 打开侧边栏选择会话');
-    
-    // 加载会话列表
+  // 加载会话列表（公共方法）
+  private async loadConversationList(): Promise<void> {
+    console.info('[Detection] 加载会话列表');
     this.isLoadingConversations = true;
-    this.showSideBar = true; // 显示侧边栏
     
     try {
       const response = await this.apiService.getConversationList();
@@ -400,61 +486,19 @@ export struct Detection {
     }
   }
 
+  // 打开侧边栏并加载会话列表
+  private async openSideBarForConversation() {
+    console.info('[Detection] 打开侧边栏选择会话');
+    this.showSideBar = true; // 显示侧边栏
+    await this.loadConversationList();
+  }
+
   // 显示会话选择对话框
   private async showConversationSelectorDialog() {
     console.info('[Detection] 显示会话选择对话框');
     
     // 加载会话列表
-    this.isLoadingConversations = true;
-    try {
-      const response = await this.apiService.getConversationList();
-      if (response.success && response.data) {
-        // 转换为ConversationItem格式
-        const dataList = response.data as ConversationApiData[];
-        this.conversationList = dataList.map((item: ConversationApiData): ConversationItem => {
-          // 将后端返回的LocalDateTime字符串转换为毫秒时间戳字符串
-          let createdAtStr = Date.now().toString();
-          let lastActiveAtStr = Date.now().toString();
-          
-          try {
-            // 后端返回的是LocalDateTime字符串格式（如 "2024-11-24T13:01:00"）
-            if (item.createdAt) {
-              const createdDate = new Date(item.createdAt);
-              if (!isNaN(createdDate.getTime())) {
-                createdAtStr = createdDate.getTime().toString();
-              }
-            }
-            
-            if (item.lastActiveAt) {
-              const lastActiveDate = new Date(item.lastActiveAt);
-              if (!isNaN(lastActiveDate.getTime())) {
-                lastActiveAtStr = lastActiveDate.getTime().toString();
-              }
-            }
-          } catch (e) {
-            console.warn('[Detection] 时间转换失败:', e);
-          }
-          
-          return {
-            conversationId: item.conversationId || '',
-            title: item.title || '未命名会话',
-            createdAt: createdAtStr,
-            lastActiveAt: lastActiveAtStr,
-            messageCount: item.messageCount || 0
-          };
-        });
-        console.info('[Detection] 成功加载', this.conversationList.length, '个会话');
-      } else {
-        this.conversationList = [];
-        console.warn('[Detection] 获取会话列表失败');
-      }
-    } catch (error) {
-      console.error('[Detection] 加载会话列表异常:', error);
-      this.conversationList = [];
-      this.showToastMessage('加载会话列表失败，请重试', ToastType.ERROR);
-    } finally {
-      this.isLoadingConversations = false;
-    }
+    await this.loadConversationList();
 
     // 创建对话框
     this.conversationSelectorController = new CustomDialogController({
@@ -505,6 +549,56 @@ export struct Detection {
     }
   }
 
+  // 删除会话
+  private async deleteConversation(conversationId: string): Promise<boolean> {
+    console.info('[Detection] 删除会话:', conversationId);
+    
+    try {
+      const response = await this.apiService.deleteConversation(conversationId);
+      
+      if (response.success) {
+        this.showToastMessage('会话已删除', ToastType.SUCCESS);
+        
+        // 如果删除的是当前会话，需要清空聊天界面
+        if (this.currentSession && this.currentSession.sessionId === conversationId) {
+          this.currentSession = null;
+          this.chatMessages = [];
+          this.showChatWindow = false;
+          console.info('[Detection] 已清空当前会话');
+        }
+        
+        // 重新加载会话列表
+        await this.loadConversationList();
+        
+        return true;
+      } else {
+        this.showToastMessage('删除会话失败：' + (response.message || '未知错误'), ToastType.ERROR);
+        return false;
+      }
+    } catch (error) {
+      console.error('[Detection] 删除会话失败:', error);
+      this.showToastMessage('删除会话失败：' + (error instanceof Error ? error.message : '未知错误'), ToastType.ERROR);
+      return false;
+    }
+  }
+
+  // 静默删除会话（不显示提示消息，用于自动清理空会话）
+  private async silentDeleteConversation(conversationId: string): Promise<void> {
+    console.info('[Detection] 静默删除空会话:', conversationId);
+    
+    try {
+      const response = await this.apiService.deleteConversation(conversationId);
+      
+      if (response.success) {
+        console.info('[Detection] 空会话删除成功');
+      } else {
+        console.warn('[Detection] 空会话删除失败:', response.message);
+      }
+    } catch (error) {
+      console.error('[Detection] 静默删除会话失败:', error);
+    }
+  }
+
   // 进入指定会话（不立即检测）
   private async enterConversation(conversationId: string) {
     if (!conversationId) {
@@ -514,6 +608,9 @@ export struct Detection {
 
     console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     console.info('💬 进入会话:', conversationId);
+    
+    // 重置自动创建标志（手动选择的会话不自动删除）
+    this.isAutoCreatedFromHome = false;
     
     // 创建会话对象（使用选择的会话ID）
     this.currentSession = {
@@ -547,6 +644,14 @@ export struct Detection {
         if (conversationData.messages && conversationData.messages.length > 0) {
           // 转换后端消息为前端格式
           this.chatMessages = conversationData.messages.map((msg: ChatMessageApiData) => {
+            // 🔥 调试：打印原始消息数据
+            console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            console.info('[Detection] 📥 加载消息:', msg.messageId);
+            console.info('  - 类型:', msg.messageType);
+            console.info('  - 内容长度:', msg.content?.length || 0);
+            console.info('  - 图片URL:', msg.imageUrl || '无');
+            console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            
             // 将messageType转换为MessageType枚举
             let messageType = MessageType.AI;
             if (msg.messageType === 'user') {
@@ -570,17 +675,26 @@ export struct Detection {
               }
             }
             
+            // 🔥 使用公共工具转换图片URL
+            const displayImageUrl = ImageUrlHelper.convertToAccessibleUrl(msg.imageUrl, '[Detection-History]');
+            
             const chatMessage: ChatMessage = {
               id: msg.messageId || this.generateMessageId(),
               type: messageType,
               content: msg.content || '',
               timestamp: timestamp,
-              isLoading: false
+              isLoading: false,
+              imageUrl: displayImageUrl  // 🔥 使用代理URL
             };
+            
             return chatMessage;
           });
           
-          console.info('[Detection] 加载了', this.chatMessages.length, '条历史消息');
+          console.info('[Detection] ✅ 加载了', this.chatMessages.length, '条历史消息');
+          // 🔥 调试：打印所有消息的imageUrl
+          this.chatMessages.forEach((msg, index) => {
+            console.info(`  消息[${index}] - 类型: ${msg.type}, imageUrl: ${msg.imageUrl || '无'}`);
+          });
         } else {
           // 无历史消息，清空聊天记录
           this.chatMessages = [];
@@ -599,16 +713,16 @@ export struct Detection {
   // 在会话中选择图片
   private selectImageInConversation() {
     AlertDialog.show({
-      title: '选择图片',
-      message: '请选择获取图片的方式',
+      title: '添加图片',
+      message: '选择图片后将自动进行检测',
       primaryButton: {
-        value: '相册',
+        value: '📷 相册',
         action: async () => {
           await this.selectImageFromGallery();
         }
       },
       secondaryButton: {
-        value: '拍照',
+        value: '📸 拍照',
         action: () => {
           this.takePhoto();
         }
@@ -654,41 +768,68 @@ export struct Detection {
     this.detectionResult = null;
 
     try {
+      console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
       console.info('📊 步骤1: 调用智能推理服务...');
       this.showToastMessage('正在进行病虫害检测...', ToastType.INFO);
       const result = await this.apiService.detectDiseaseWithFallback(imageUri);
 
+      console.info('🔍 智能推理返回结果:', result);
       this.detectionResult = result;
       if (this.detectionResult) {
         this.detectionResult.imageUri = imageUri;
         console.info('✅ 检测完成，检测到疾病:', this.detectionResult.detectedDiseases.map(d => d.name));
+      } else {
+        console.error('❌ 检测结果为null，跳过保存流程');
       }
 
-      // 🔥 步骤2: 立即保存检测记录到数据库
-      console.info('🔍 检查检测结果:', this.detectionResult);
+      // 🔥 步骤2: 立即保存检测记录到数据库（包括健康水稻）
+      console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.info('🔍 检查检测结果是否为null:', this.detectionResult === null);
+      console.info('🔍 检查检测结果是否为undefined:', this.detectionResult === undefined);
+      console.info('🔍 检测结果对象:', this.detectionResult);
       console.info('🔍 检测到的疾病数量:', this.detectionResult?.detectedDiseases?.length || 0);
       
-      if (this.detectionResult && this.detectionResult.detectedDiseases.length > 0) {
+      if (this.detectionResult) {
+        console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        console.info('✅ 检测结果有效，开始保存流程');
         console.info('📤 步骤2: 保存检测记录到数据库...');
         this.showToastMessage('正在保存检测记录...', ToastType.INFO);
         
         try {
-          const primaryDisease = this.detectionResult.detectedDiseases[0]; // 取置信度最高的
-          console.info('🔍 准备保存检测记录:', {
+          // 判断是否检测到病虫害
+          let diseaseName = '健康';
+          let confidence = 1.0;
+          let severity = '无';
+          
+          if (this.detectionResult.detectedDiseases.length > 0) {
+            // 检测到病虫害，使用置信度最高的
+            const primaryDisease = this.detectionResult.detectedDiseases[0];
+            diseaseName = primaryDisease.name;
+            confidence = primaryDisease.confidence;
+            severity = primaryDisease.severity || '中度';
+          }
+          
+          console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+          console.info('� 准备调用saveDetectionRecord接口');
+          console.info('🔍 参数详情:', {
+            imageUri: imageUri,
             detectionId: this.detectionResult.detectionId,
-            diseaseName: primaryDisease.name,
-            confidence: primaryDisease.confidence,
-            severity: primaryDisease.severity || '中度'
+            diseaseName: diseaseName,
+            confidence: confidence,
+            severity: severity
           });
           
+          console.info('🚀 开始调用 apiService.saveDetectionRecord...');
           const saveResult = await this.apiService.saveDetectionRecord(
             imageUri,
             this.detectionResult.detectionId,
-            primaryDisease.name,
-            primaryDisease.confidence,
-            primaryDisease.severity || '中度'
+            diseaseName,
+            confidence,
+            severity
           );
           
+          console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+          console.info('✅ saveDetectionRecord 调用完成');
           console.info('🔍 保存检测记录响应:', saveResult);
           
           if (saveResult.success && saveResult.data) {
@@ -699,8 +840,12 @@ export struct Detection {
             console.error('❌ 保存检测记录失败，响应:', saveResult);
           }
         } catch (saveError) {
-          console.error('⚠️ 保存检测记录异常:', saveError);
-          console.error('⚠️ 错误详情:', JSON.stringify(saveError));
+          console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+          console.error('❌ 保存检测记录时发生异常');
+          console.error('❌ 异常对象:', saveError);
+          console.error('❌ 异常类型:', saveError instanceof Error ? 'Error' : typeof saveError);
+          console.error('❌ 异常消息:', saveError instanceof Error ? saveError.message : JSON.stringify(saveError));
+          console.error('❌ 异常堆栈:', saveError instanceof Error ? saveError.stack : 'N/A');
           
           if (saveError instanceof Error && saveError.message.includes('用户认证失败')) {
             this.showToastMessage('❌ 用户认证失败，请重新登录', ToastType.ERROR);
@@ -709,13 +854,17 @@ export struct Detection {
           }
           // 保存失败不影响后续流程
         }
+      } else {
+        console.error('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        console.error('❌ 检测结果为null/undefined，无法保存检测记录');
+        console.error('❌ 跳过保存流程，直接进入后续步骤');
       }
 
       this.isDetecting = false;
       this.showToastMessage('✅ 检测完成！', ToastType.SUCCESS);
 
       if (this.detectionResult && this.detectionResult.detectedDiseases.length > 0) {
-        console.info('🤖 启动AI诊断');
+        console.info('🤖 启动AI回复');
         this.initializeChatWithDetectionResult();
       } else {
         this.showToastMessage('未检测到病虫害，水稻健康状况良好', ToastType.INFO);
@@ -737,7 +886,7 @@ export struct Detection {
     }
   }
 
-  // 初始化聊天窗口并开始AI诊断（会话ID通过performDetectionWithConversation传入）
+  // 初始化聊天窗口并开始AI回复（会话ID通过performDetectionWithConversation传入）
   private async initializeChatWithDetectionResult() {
     if (!this.detectionResult) return;
     
@@ -757,28 +906,34 @@ export struct Detection {
     // 显示聊天窗口
     this.showChatWindow = true;
     
-    // 添加系统消息：检测结果
+    // 添加系统消息：检测结果（包含图片URL）
+    // 🔥 使用公共工具转换图片URL
+    const displayImageUrl = ImageUrlHelper.convertToAccessibleUrl(this.detectionResult.imageUrl, '[Detection-Init]');
+    
     const systemMessage: ChatMessage = {
       id: this.generateMessageId(),
       type: MessageType.SYSTEM,
       content: this.formatDetectionResult(),
-      timestamp: Date.now()
+      timestamp: Date.now(),
+      imageUrl: displayImageUrl  // 🔥 使用代理URL
     };
     this.chatMessages.push(systemMessage);
     
     // 🔥 保存系统消息到后端会话历史
+    // 注意：数据库保存原始localhost URL，便于PC/真机访问
     try {
       await this.apiService.saveMessageToConversation(
         this.currentSession.sessionId,
-        'system',
-        systemMessage.content
+        'system',  // 消息类型：系统消息
+        systemMessage.content,  // 检测结果文本
+        this.detectionResult.imageUrl || undefined  // 🔥 保存原始URL（localhost）到数据库
       );
-      console.info('[Detection] 系统消息已保存到会话历史');
+      console.info('[Detection] ✅ 系统消息已保存（文本+图片）- 原始URL:', this.detectionResult.imageUrl || '无');
     } catch (error) {
-      console.error('[Detection] 保存系统消息失败:', error);
+      console.error('[Detection] ❌ 保存系统消息失败:', error);
     }
     
-    // 🔥 自动发起AI诊断请求（使用真实检测结果）
+    // 🔥 自动发起AI分析请求（使用真实检测结果）
     const diseaseNames = this.detectionResult.detectedDiseases.map(disease => disease.name);
     const diseaseDetails = this.detectionResult.detectedDiseases.map(disease => 
       `${disease.name}(置信度:${(disease.confidence * 100).toFixed(1)}%)`
@@ -786,12 +941,12 @@ export struct Detection {
     
     const initialQuery = `根据图像检测结果，发现水稻病虫害：${diseaseDetails}。请基于这些检测结果提供详细的诊断分析和防治方案。检测ID：${this.detectionResult.detectionId}`;
     
-    console.info('[Detection] 准备发起AI诊断，疾病:', diseaseNames);
-    console.info('[Detection] 诊断消息:', initialQuery);
+    console.info('[Detection] 准备发起AI分析，疾病:', diseaseNames);
+    console.info('[Detection] 分析消息:', initialQuery);
     console.info('[Detection] 会话ID:', this.currentSession?.sessionId);
     console.info('[Detection] 图片URL:', this.detectionResult.imageUrl);
     
-    // 🔥 使用sendMessageToAI进行AI诊断（不再保存检测记录，已在上一步保存）
+    // 🔥 使用sendMessageToAI进行AI分析（不再保存检测记录，已在上一步保存）
     await this.sendMessageToAI(initialQuery, true);
   }
 
@@ -820,7 +975,7 @@ export struct Detection {
     const loadingMessage: ChatMessage = {
       id: this.generateMessageId(),
       type: MessageType.AI,
-      content: '🤖 AI专家正在分析中...',
+      content: '思考中...',
       timestamp: Date.now(),
       isLoading: true
     };
@@ -857,6 +1012,12 @@ export struct Detection {
         this.currentSession.sessionId, // 会话ID，维护记忆
         // 进度回调
         (progressMessage: string) => {
+          // 🔥 关键修复：检查是否已被用户停止
+          if (!this.isAiTyping) {
+            console.warn('[AI流式进度] AI已停止，忽略进度消息');
+            return;
+          }
+          
           console.info('[AI流式进度]', progressMessage);
           
           const messageIndex = this.chatMessages.length - 1;
@@ -865,7 +1026,7 @@ export struct Detection {
             this.chatMessages[messageIndex] = {
               id: oldMsg.id,
               type: oldMsg.type,
-              content: progressMessage,
+              content: '思考中...', // 统一显示"思考中"，不显示后端的具体分析进度
               timestamp: oldMsg.timestamp,
               isLoading: oldMsg.isLoading
             };
@@ -873,6 +1034,12 @@ export struct Detection {
         },
         // 结果回调（流式追加更新）
         (deltaContent: string) => {
+          // 🔥 关键修复：检查是否已被用户停止
+          if (!this.isAiTyping) {
+            console.warn('[流式追加] AI已停止，忽略后续数据');
+            return;
+          }
+          
           const messageIndex = this.chatMessages.length - 1;
           
           if (messageIndex >= 0) {
@@ -919,16 +1086,17 @@ export struct Detection {
         this.streamAccumulatedContent = '';
       }
     } catch (error) {
-      console.error('AI诊断异常:', error);
+      console.error('AI回复异常:', error);
       
       // 移除加载消息
       this.chatMessages = this.chatMessages.filter(msg => !msg.isLoading);
       
-      // 添加错误消息
+      // 添加友好的错误消息
+      const friendlyMessage = this.getFriendlyErrorMessage(error);
       const errorMessage: ChatMessage = {
         id: this.generateMessageId(),
         type: MessageType.AI,
-        content: `❌ 诊断失败：${error instanceof Error ? error.message : 'AI诊断服务异常'}`,
+        content: `❌ ${friendlyMessage}`,
         timestamp: Date.now()
       };
       this.chatMessages.push(errorMessage);
@@ -951,14 +1119,100 @@ export struct Detection {
     return result.trim();
   }
 
+
   // 生成消息ID
   private generateMessageId(): string {
     return 'msg_' + Date.now().toString(36) + Math.random().toString(36).substr(2);
   }
 
+  // 将技术性错误转换为用户友好的提示信息
+  private getFriendlyErrorMessage(error: Error | Object): string {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    
+    // 网络超时
+    if (errorMsg.includes('Timeout') || errorMsg.includes('超时')) {
+      return '网络连接超时，请检查网络后重试';
+    }
+    
+    // RCP流式请求异常
+    if (errorMsg.includes('rcp流式请求异常')) {
+      return 'AI服务响应超时，请稍后重试';
+    }
+    
+    // 网络连接失败
+    if (errorMsg.includes('Network') || errorMsg.includes('网络') || errorMsg.includes('连接失败')) {
+      return '网络连接失败，请检查网络设置';
+    }
+    
+    // 服务器错误
+    if (errorMsg.includes('500') || errorMsg.includes('服务器错误')) {
+      return 'AI服务暂时不可用，请稍后重试';
+    }
+    
+    // 404错误
+    if (errorMsg.includes('404')) {
+      return '服务地址错误，请联系管理员';
+    }
+    
+    // 401/403权限错误
+    if (errorMsg.includes('401') || errorMsg.includes('403') || errorMsg.includes('权限')) {
+      return '访问权限不足，请重新登录';
+    }
+    
+    // 通用错误
+    return 'AI回复失败，请重试或联系客服';
+  }
+
   // 生成会话ID
   private generateSessionId(): string {
     return 'session_' + Date.now().toString(36) + Math.random().toString(36).substr(2);
+  }
+
+  /**
+   * 🔥 分享AI回复内容
+   * 使用HarmonyOS原生分享功能，调用系统分享面板
+   */
+  private async shareAIResponse(content: string) {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      
+      // 构造分享的Want对象
+      const want: Want = {
+        action: 'ohos.want.action.sendData',
+        type: 'text/plain',
+        parameters: {
+          'ability.params.stream': `【水稻病虫害AI专家】\n\n${content}\n\n——来自智能农业助手`,
+        }
+      };
+      
+      // 调用系统分享面板
+      await context.startAbility(want);
+      console.info('[Detection] ✅ 分享面板已打开');
+      
+    } catch (error) {
+      console.error('[Detection] ❌ 分享失败:', error);
+      // 分享失败时提供复制功能作为备选方案
+      ClipboardUtils.copyText(`【水稻病虫害AI专家】\n\n${content}\n\n——来自智能农业助手`);
+      this.showToastMessage('系统分享不可用，内容已复制到剪贴板', ToastType.WARNING);
+    }
+  }
+
+  /**
+   * 🔥 图片预览功能
+   * 点击图片放大查看
+   */
+  private previewImage(imageUrl: string) {
+    console.info('[Detection] 打开图片预览:', imageUrl);
+    this.previewImageUrl = imageUrl;
+    this.showImagePreview = true;
+  }
+
+  /**
+   * 关闭图片预览
+   */
+  private closeImagePreview() {
+    this.showImagePreview = false;
+    this.previewImageUrl = '';
   }
 
   // 解析消息提取疾病和检测ID
@@ -1019,7 +1273,7 @@ export struct Detection {
       const encodedMessage = encodeURIComponent(message);
       const url = `${baseUrl}?message=${encodedMessage}`;
       
-      // 直接使用已有的AI诊断方法，但传入完整消息
+      // 直接使用已有的AI方法，但传入完整消息
       const response = await this.apiService.getDiagnosisAndTreatment(
         [], // 空数组，消息中已包含完整信息
         message // 将完整消息作为检测ID传入
@@ -1062,12 +1316,12 @@ export struct Detection {
     }
   }
 
-  // 收藏AI诊断方案
+  // 收藏AI方案
   private saveTreatmentPlan() {
     if (this.detectionResult?.aiDiagnosis) {
-      // 这里可以将AI诊断结果保存到本地缓存或调用API保存
+      // 这里可以将AI结果保存到本地缓存或调用API保存
       // TODO: 实现方案收藏功能
-      this.showToastMessage('AI诊断方案已保存到本地', ToastType.SUCCESS);
+      this.showToastMessage('AI方案已保存到本地', ToastType.SUCCESS);
     }
   }
 
@@ -1076,28 +1330,20 @@ export struct Detection {
     try {
       console.info('[Detection] 用户请求停止AI响应');
       
-      // 调用ApiService取消流式请求
-      const cancelled = this.apiService.cancelStreamingRequest();
+      // 🔥 立即更新UI状态，不等待后端响应
+      this.isAiTyping = false;
       
-      if (cancelled) {
-        // 移除加载消息
-        this.chatMessages = this.chatMessages.filter(msg => !msg.isLoading);
-        
-        // 添加停止提示消息
-        const stopMessage: ChatMessage = {
-          id: this.generateMessageId(),
-          type: MessageType.AI,
-          content: '⏹️ AI响应已停止',
-          timestamp: Date.now()
-        };
-        this.chatMessages.push(stopMessage);
-        
-        this.isAiTyping = false;
-        this.showToastMessage('AI响应已停止', ToastType.INFO);
-        console.info('[Detection] AI响应已成功停止');
-      } else {
-        this.showToastMessage('无法停止AI响应', ToastType.WARNING);
-      }
+      // 🔥 只移除加载消息
+      // 保留：检测结果系统消息、用户消息、AI已回复的消息
+      // 移除：加载消息（"思考中..."）
+      this.chatMessages = this.chatMessages.filter(msg => !msg.isLoading);
+      
+      // 调用ApiService取消流式请求
+      this.apiService.cancelStreamingRequest();
+      
+      // 只显示Toast提示，不添加消息框
+      this.showToastMessage('已打断', ToastType.INFO);
+      console.info('[Detection] AI响应已打断，保留检测结果和已回复内容');
     } catch (error) {
       console.error('[Detection] 停止AI响应失败:', JSON.stringify(error));
       this.showToastMessage('停止失败', ToastType.ERROR);
@@ -1143,58 +1389,130 @@ export struct Detection {
   }
 
 
+  /**
+   * 🔥 图片预览弹窗
+   * 全屏显示图片，支持长按保存
+   */
+  @Builder
+  ImagePreviewDialog() {
+    if (this.showImagePreview) {
+      Stack() {
+        // 黑色半透明背景
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor('#000000DD')
+          .onClick(() => {
+            // 点击背景关闭预览
+            this.closeImagePreview();
+          })
+        
+        // 图片容器
+        Column({ space: 16 }) {
+          // 关闭按钮
+          Row() {
+            Blank()
+            Text('✕')
+              .fontSize(32)
+              .fontColor('#FFFFFF')
+              .padding(12)
+              .onClick(() => {
+                this.closeImagePreview();
+              })
+          }
+          .width('90%')
+          
+          // 预览图片
+          Image(this.previewImageUrl)
+            .width('90%')
+            .height('70%')
+            .objectFit(ImageFit.Contain)
+            .borderRadius(8)
+            .backgroundColor('#000000')
+            .onClick(() => {
+              // 🔥 点击图片关闭预览
+              this.closeImagePreview();
+            })
+            .gesture(
+              // 长按手势（保存功能）
+              LongPressGesture({ repeat: false })
+                .onAction((event: GestureEvent) => {
+                  console.info('[Detection] 长按图片');
+                  this.showToastMessage('长按保存功能开发中...', ToastType.INFO);
+                  // TODO: 实现图片保存功能
+                })
+            )
+          
+          // 提示文字
+          Text('💡 长按图片可保存')
+            .fontSize(FontSizes.SMALL)
+            .fontColor('#FFFFFF')
+            .opacity(0.7)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+      }
+      .width('100%')
+      .height('100%')
+      .position({ x: 0, y: 0 })
+      .zIndex(9999)
+    }
+  }
+
   @Builder
   ChatWindowView() {
     Column({ space: 0 }) {
-      // 聊天标题栏
-        Row({ space: 8 }) {
-        Text('🤖 AI专家诊断')
-            .fontSize(FontSizes.LARGE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(Colors.TEXT_PRIMARY)
-
-          Blank()
-          
-          // 显示当前会话信息
-          if (this.currentSession) {
-            Text(`会话中`)
-              .fontSize(FontSizes.SMALL)
-              .fontColor(Colors.TEXT_SECONDARY)
-          }
+      // 🔥 极简标题栏（仅8px高度的状态指示器）
+      if (this.currentSession) {
+        Row()
+          .width('100%')
+          .height(4)
+          .backgroundColor('#4CAF50')
+          .opacity(0.3)
+      }
+      
+      // 聊天消息列表（带动态粒子背景+落叶特效）
+      Stack() {
+        // 🔥 动态粒子背景（最底层）
+        ParticleBackground()
+        
+        // 🍃 落叶特效（中间层，不遮挡消息）
+        FallingLeavesEffect()
+        
+        // 消息列表（最上层）
+        List({ space: 12 }) {
+          ForEach(this.chatMessages, (message: ChatMessage) => {
+            ListItem() {
+              this.MessageBubble(message)
+            }
+            .margin({
+              top: message.type === MessageType.SYSTEM ? 4 : 0,
+              bottom: message.type === MessageType.SYSTEM ? 4 : 0
+            })
+          })
         }
         .width('100%')
-      .height(50)
-      .padding({ left: 16, right: 16 })
-            .backgroundColor(Colors.SURFACE)
-      
-      // 聊天消息列表
-      List({ space: 8 }) {
-        ForEach(this.chatMessages, (message: ChatMessage) => {
-          ListItem() {
-            this.MessageBubble(message)
-          }
-        })
+        .height('100%')
+        .padding({ left: 12, right: 12, top: 16, bottom: 8 })
+        .backgroundColor('transparent')
+        .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring)
       }
       .width('100%')
       .layoutWeight(1)
-      .padding(12)
-      .backgroundColor(Colors.BACKGROUND)
-      .scrollBar(BarState.Auto)
       
       // 输入区域
       Row({ space: 8 }) {
-        // +按钮 - 选择图片
-        Text('+')
-          .fontSize(28)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Colors.PRIMARY)
+        // 选择图片按钮
+        Image($r('app.media.Image'))
           .width(40)
           .height(40)
-          .textAlign(TextAlign.Center)
+          .fillColor(Colors.PRIMARY)
           .backgroundColor(Colors.PRIMARY_LIGHT)
           .borderRadius(20)
           .onClick(() => {
-            console.info('[Detection] 点击+按钮，选择图片');
+            console.info('[Detection] 点击选择图片按钮');
             this.selectImageInConversation();
           })
 
@@ -1220,25 +1538,19 @@ export struct Detection {
 
         // AI正在输入时显示停止按钮，否则显示发送按钮
         if (this.isAiTyping) {
-          CustomButton({
-            text: '停止',
-            type: ButtonType.OUTLINE,
-            buttonSize: ButtonSize.SMALL,
-            onButtonClick: () => {
+          Image($r('app.media.Stop'))
+            .width(40)
+            .height(40)
+            .onClick(() => {
               this.stopAIResponse();
-            }
-          })
-          .width(60)
+            })
         } else {
-          CustomButton({
-            text: '发送',
-            type: ButtonType.PRIMARY,
-            buttonSize: ButtonSize.SMALL,
-            onButtonClick: () => {
+          Image($r('app.media.Send'))
+            .width(40)
+            .height(40)
+            .onClick(() => {
               this.sendMessageToAI(this.userInput);
-            }
-          })
-          .width(60)
+            })
         }
             }
             .width('100%')
@@ -1275,154 +1587,360 @@ export struct Detection {
     return result;
   }
 
+  /**
+   * 🎨 现代化检测结果展示
+   * 解析检测结果并以卡片形式展示
+   */
   @Builder
   SystemMessageContent(content: string) {
-    Column({ space: 4 }) {
-      ForEach(this.parseSystemMessageLines(content), (line: string, index: number) => {
-        if (line.trim() === '') {
-          // 空行
-          Text(' ')
-            .fontSize(FontSizes.SMALL)
-        } else if (line.includes('检测结果')) {
-          // 标题
-          Text(line)
-            .fontSize(FontSizes.NORMAL)
-            .fontColor(Colors.TEXT_PRIMARY)
-            .fontWeight(FontWeight.Bold)
-            .textAlign(TextAlign.Center)
-        } else if (this.isDiseaseNameLine(line)) {
-          // 病害名称行，需要特殊处理
-          this.DiseaseNameLine(line)
-        } else {
-          // 普通行
-          Text(line)
-            .fontSize(FontSizes.NORMAL)
-            .fontColor(Colors.TEXT_SECONDARY)
-            .textAlign(TextAlign.Center)
+    Column({ space: 10 }) {
+      // 标题
+      Row({ space: 6 }) {
+        Text('🔍')
+          .fontSize(16)
+        Text('检测结果')
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#2E7D32')
+      }
+      .justifyContent(FlexAlign.Center)
+      
+      // 解析并展示病害信息
+      this.parseDiseaseResults(content)
+    }
+  }
+
+  /**
+   * 解析并展示病害结果
+   */
+  @Builder
+  parseDiseaseResults(content: string) {
+    Column({ space: 6 }) {
+      ForEach(this.extractDiseases(content), (disease: DiseaseInfo, index: number) => {
+        // 病害卡片
+        Column({ space: 6 }) {
+          Row({ space: 8 }) {
+            // 序号圆圈
+            Text((index + 1).toString())
+              .fontSize(13)
+              .fontColor('#FFFFFF')
+              .fontWeight(FontWeight.Bold)
+              .width(24)
+              .height(24)
+              .textAlign(TextAlign.Center)
+              .backgroundColor(this.getDiseaseColor(index))
+              .borderRadius(12)
+            
+            // 病害名称
+            Text(disease.name)
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#212121')
+              .layoutWeight(1)
+              .wordBreak(WordBreak.BREAK_ALL)
+          }
+          
+          // 置信度和进度条
+          Row({ space: 6 }) {
+            Text('置信度')
+              .fontSize(11)
+              .fontColor('#757575')
+            
+            Text(disease.confidence)
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.getDiseaseColor(index))
+            
+            Blank()
+            
+            // 置信度进度条
+            Stack() {
+              // 背景
+              Row()
+                .width(45)
+                .height(5)
+                .backgroundColor('#E0E0E0')
+                .borderRadius(2.5)
+              
+              // 进度
+              Row()
+                .width(this.getProgressWidth(disease.confidence))
+                .height(5)
+                .backgroundColor(this.getDiseaseColor(index))
+                .borderRadius(2.5)
+            }
+            .alignContent(Alignment.Start)
+            .width(45)
+          }
         }
+        .padding(8)
+        .backgroundColor('#FAFAFA')
+        .borderRadius(6)
       })
     }
-    .width('100%')
-    .alignItems(HorizontalAlign.Center)
   }
 
-  @Builder
-  DiseaseNameLine(line: string) {
-    Row() {
-      // 直接显示病害名称，使用红色
-      Text(line)
-              .fontSize(FontSizes.NORMAL)
-        .fontColor('#FF4444') // 红色
-        .fontWeight(FontWeight.Bold)
+  /**
+   * 提取病害信息
+   */
+  private extractDiseases(content: string): DiseaseInfo[] {
+    const diseases: DiseaseInfo[] = [];
+    const lines = content.split('\n');
+    
+    let currentDisease: string = '';
+    for (const line of lines) {
+      // 匹配病害名称行：1. 东格鲁病（疑似）
+      const diseaseMatch = line.match(/^\d+\.\s+(.+)$/);
+      if (diseaseMatch) {
+        currentDisease = diseaseMatch[1].trim();
+      }
+      
+      // 匹配置信度行：置信度：74.8%
+      const confidenceMatch = line.match(/置信度[：:]\s*(\d+\.?\d*%)/);
+      if (confidenceMatch && currentDisease) {
+        diseases.push({
+          name: currentDisease,
+          confidence: confidenceMatch[1]
+        });
+        currentDisease = '';
+      }
     }
-    .justifyContent(FlexAlign.Center)
+    
+    return diseases;
   }
 
-  // 判断是否为病害名称行
-  private isDiseaseNameLine(line: string): boolean {
-    // 匹配 "数字. 病害名称" 的格式
-    return /^\d+\.\s+\S+/.test(line.trim()) && !line.includes('置信度');
+  /**
+   * 获取病害对应的颜色
+   */
+  private getDiseaseColor(index: number): string {
+    const colors = ['#EF5350', '#FF7043', '#FFA726', '#FFCA28', '#66BB6A'];
+    return colors[index % colors.length];
+  }
+
+  /**
+   * 根据置信度计算进度条宽度
+   */
+  private getProgressWidth(confidence: string): number {
+    const percent = parseFloat(confidence.replace('%', ''));
+    return (percent / 100) * 45;
+  }
+
+  /**
+   * 分享检测结果到社区
+   */
+  private shareToCommunity(imageUrl: string, detectionResult: string) {
+    console.info('[Detection] 🌟 分享到社区，图片URL:', imageUrl);
+    
+    // 提取病害名称列表
+    const diseases = this.extractDiseases(detectionResult);
+    const diseaseNames = diseases.map(d => d.name);
+    
+    console.info('[Detection] 提取的病害:', JSON.stringify(diseaseNames));
+    
+    // 创建分享数据
+    const shareData: ShareDetectionData = {
+      imageUrl: imageUrl,
+      detectionResult: detectionResult,
+      diseases: diseaseNames,
+      timestamp: Date.now()
+    };
+    
+    // 使用AppStorage存储分享数据（跨Tab传递）
+    AppStorage.setOrCreate('shareDetectionData', shareData);
+    
+    // 标记该图片已分享
+    this.sharedImageUrls.add(imageUrl);
+    
+    // 显示提示
+    this.showToastMessage('正在跳转到社区发布...', ToastType.INFO);
+    
+    console.info('[Detection] 分享数据已保存到AppStorage');
+    
+    // 延迟一下确保数据保存成功，然后通过父组件通知切换Tab
+    setTimeout(() => {
+      // 注意：这里需要父组件MainTabs配合实现Tab切换
+      // 暂时使用事件机制或者回调来通知父组件切换
+      AppStorage.setOrCreate('switchToCommunityTab', Date.now());
+      console.info('[Detection] 已发送切换社区Tab的信号');
+    }, 300);
   }
 
   @Builder
   MessageBubble(message: ChatMessage) {
-    Row({ space: 8 }) {
-      // AI消息显示头像
-      if (message.type === MessageType.AI) {
-        Column() {
-          Text('🤖')
-            .fontSize(32)
-            .width(40)
-            .height(40)
-            .textAlign(TextAlign.Center)
-            .backgroundColor('#E3F2FD')
-            .borderRadius(20)
-        }
-      }
-      
+    // 🔥 重新设计的聊天气泡
+    Row() {
       if (message.type === MessageType.USER) {
         Blank()
       }
       
-      Column({ space: 4 }) {
-        // 系统消息：显示检测图片和结果
-        if (message.type === MessageType.SYSTEM) {
-          // 显示检测图片（如果有）
-          if (this.detectionResult && this.detectionResult.imageUri) {
-            Image(this.detectionResult.imageUri)
+      // AI消息：垂直布局
+      if (message.type === MessageType.AI) {
+        Column({ space: 8 }) {
+          // AI消息气泡
+          Column({ space: 8 }) {
+            // 消息内容
+            Text(message.content)
               .width('100%')
-              .height(200)
-              .objectFit(ImageFit.Contain)
-              .borderRadius(8)
-              .margin({ bottom: 12 })
+              .fontSize(FontSizes.NORMAL)
+              .fontColor('#333333')
+              .lineHeight(20)
+              .wordBreak(WordBreak.BREAK_ALL)
+            
+            // 底部信息：时间
+            Text(new Date(message.timestamp).toLocaleTimeString('zh-CN', {
+              hour: '2-digit',
+              minute: '2-digit'
+            }))
+              .fontSize(10)
+              .fontColor('#999999')
+              .width('100%')
+              .textAlign(TextAlign.Start)
+            
+            // 操作按钮
+            if (!message.isLoading) {
+              Row({ space: 6 }) {
+                Text('📋')
+                  .fontSize(13)
+                  .padding(3)
+                  .borderRadius(3)
+                  .backgroundColor('rgba(0,0,0,0.05)')
+                  .onClick(() => {
+                    ClipboardUtils.copyText(message.content);
+                    this.showToastMessage('已复制', ToastType.SUCCESS);
+                  })
+                
+                Text('📤')
+                  .fontSize(13)
+                  .padding(3)
+                  .borderRadius(3)
+                  .backgroundColor('rgba(0,0,0,0.05)')
+                  .onClick(() => this.shareAIResponse(message.content))
+              }
+              .width('100%')
+            }
           }
-          // 显示检测结果文本
-          this.SystemMessageContent(message.content)
-        } else {
-          // 用户消息和AI消息
-          Text(message.content)
-            .fontSize(FontSizes.NORMAL)
-            .fontColor(message.type === MessageType.USER ? Colors.SURFACE : Colors.TEXT_PRIMARY)
-            .lineHeight(20)
-            .textAlign(TextAlign.Start)
+          .width('100%')
+          .padding(12)
+          .borderRadius(12)
+          .backgroundColor('rgba(255,255,255,0.9)')
+          .shadow({
+            radius: 8,
+            color: 'rgba(0,0,0,0.1)',
+            offsetX: 0,
+            offsetY: 2
+          })
         }
+        .alignItems(HorizontalAlign.Start)
+        .constraintSize({ maxWidth: '75%' })
+      } else if (message.type === MessageType.SYSTEM && message.imageUrl) {
+        // 🔥 系统消息有图片：分享按钮在消息框外部右侧
+        Row() {
+          // 白色消息框（包含图片和检测结果）
+          Column() {
+            // 图片
+            if (message.imageUrl) {
+              Image(message.imageUrl)
+                .width('100%')
+                .aspectRatio(1.6)
+                .objectFit(ImageFit.Cover)
+                .borderRadius(8)
+                .margin({ bottom: 8 })
+                .onClick(() => this.previewImage(message.imageUrl!))
+            }
+            
+            // 检测结果文本
+            this.SystemMessageContent(message.content)
+            
+            // 底部时间
+            Text(new Date(message.timestamp).toLocaleTimeString('zh-CN', {
+              hour: '2-digit',
+              minute: '2-digit'
+            }))
+              .fontSize(10)
+              .fontColor('#999999')
+              .width('100%')
+              .textAlign(TextAlign.Start)
+              .margin({ top: 6 })
+          }
+          .width('100%')
+          .padding(12)
+          .borderRadius(12)
+          .backgroundColor('rgba(255,255,255,0.95)')
+          .shadow({
+            radius: 8,
+            color: 'rgba(0,0,0,0.1)',
+            offsetX: 0,
+            offsetY: 2
+          })
+          .layoutWeight(1)
+          
+          // 🔥 分享按钮（在消息框外部右侧）
+          Image(this.sharedImageUrls.has(message.imageUrl) ? 
+            $r('app.media.Shared') : $r('app.media.Unshared'))
+            .width(28)
+            .height(28)
+            .margin({ left: 8 })
+            .onClick(() => {
+              this.shareToCommunity(message.imageUrl!, message.content);
+            })
+        }
+        .width('85%')
+        .alignItems(VerticalAlign.Top)
         
-        // 底部信息栏：时间和操作按钮
-        Row({ space: 8 }) {
-          if (message.type !== MessageType.SYSTEM) {
-            Text(new Date(message.timestamp).toLocaleTimeString())
-              .fontSize(FontSizes.SMALL)
-              .fontColor(message.type === MessageType.USER ? Colors.SURFACE : Colors.TEXT_DISABLED)
-              .opacity(0.7)
+        Blank()
+      } else {
+        // 用户消息 & 其他系统消息：原有布局
+        Column() {
+          // 消息内容
+          if (message.type === MessageType.SYSTEM) {
+            // 系统消息（无图片）
+            this.SystemMessageContent(message.content)
+          } else {
+            // 用户消息：纯文本
+            Text(message.content)
+              .width('100%')
+              .fontSize(FontSizes.NORMAL)
+              .fontColor('#FFFFFF')
+              .lineHeight(20)
+              .wordBreak(WordBreak.BREAK_ALL)
           }
           
-          // AI消息显示复制和分享按钮
-          if (message.type === MessageType.AI && !message.isLoading) {
-            Blank()
-            
-            // 复制按钮
-            Text('📋')
-              .fontSize(16)
-              .onClick(() => {
-                ClipboardUtils.copyText(message.content);
-              })
-            
-            // 分享按钮（暂时使用复制功能）
-            Text('📤')
-              .fontSize(16)
-              .onClick(() => {
-                ClipboardUtils.copyText(`AI专家回复：\n${message.content}`);
-                this.showToastMessage('内容已复制，可分享给他人', ToastType.SUCCESS);
-              })
-          }
+          // 底部时间
+          Text(new Date(message.timestamp).toLocaleTimeString('zh-CN', {
+            hour: '2-digit',
+            minute: '2-digit'
+          }))
+            .fontSize(10)
+            .fontColor(message.type === MessageType.USER ? 'rgba(255,255,255,0.7)' : '#999999')
+            .width('100%')
+            .textAlign(TextAlign.Start)
+            .margin({ top: 6 })
         }
         .width('100%')
-      }
-      .padding(12)
-      .borderRadius(12)
-      .backgroundColor(
-        message.type === MessageType.USER ? Colors.PRIMARY :
-        message.type === MessageType.SYSTEM ? Colors.BACKGROUND :
-        Colors.SURFACE
-      )
-      .border(message.type === MessageType.SYSTEM ? {
-        width: 1,
-        color: Colors.DIVIDER,
-        style: BorderStyle.Solid
-      } : null)
-      .constraintSize({ maxWidth: '75%' })
-      
-      if (message.type === MessageType.AI || message.type === MessageType.SYSTEM) {
-        Blank()
+        .padding(12)
+        .borderRadius(12)
+        .backgroundColor(
+          message.type === MessageType.USER ? '#4CAF50' :
+          'rgba(255,255,255,0.95)'
+        )
+        .shadow({
+          radius: 8,
+          color: 'rgba(0,0,0,0.1)',
+          offsetX: 0,
+          offsetY: 2
+        })
+        .constraintSize({
+          maxWidth: message.type === MessageType.SYSTEM ? '85%' : '70%'
+        })
+        
+        // 用户消息在右边，系统消息在左边添加Blank
+        if (message.type === MessageType.SYSTEM) {
+          Blank()
+        }
       }
     }
     .width('100%')
-    .padding({ left: 8, right: 8 })
-    .justifyContent(
-      message.type === MessageType.USER ? FlexAlign.End :
-      message.type === MessageType.SYSTEM ? FlexAlign.Center :
-      FlexAlign.Start
-    )
+    .padding({ left: 12, right: 12, top: 4, bottom: 4 })
   }
 
   build() {
@@ -1439,6 +1957,9 @@ export struct Detection {
         },
         onCreateNewConversation: async (title: string) => {
           return await this.createNewConversation(title);
+        },
+        onDeleteConversation: async (conversationId: string) => {
+          return await this.deleteConversation(conversationId);
         },
         onCloseSidebar: () => {
           this.showSideBar = false;
@@ -1543,6 +2064,9 @@ export struct Detection {
         type: this.toastType,
         isVisible: this.showToast
       })
+
+      // 🔥 图片预览弹窗（最上层）
+      this.ImagePreviewDialog()
       }
       .width('100%')
       .height('100%')

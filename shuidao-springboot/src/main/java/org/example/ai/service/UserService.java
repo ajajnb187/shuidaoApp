@@ -1,10 +1,17 @@
 package org.example.ai.service;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import org.example.ai.dto.*;
+import java.util.Map;
+
+import org.example.ai.dto.ChangePasswordRequest;
+import org.example.ai.dto.HuaweiAccountLoginRequest;
+import org.example.ai.dto.LoginRequest;
+import org.example.ai.dto.LoginResponse;
+import org.example.ai.dto.RegisterRequest;
+import org.example.ai.dto.UpdateProfileRequest;
+import org.example.ai.dto.UserVO;
 import org.example.ai.entity.SysUser;
 
-import java.util.Map;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 /**
  * 用户服务接口
@@ -17,6 +24,13 @@ public interface UserService {
      * @return 登录响应
      */
     LoginResponse login(LoginRequest request);
+
+    /**
+     * 华为账号登录
+     * @param request 华为账号登录请求
+     * @return 登录响应
+     */
+    LoginResponse huaweiAccountLogin(HuaweiAccountLoginRequest request);
 
     /**
      * 用户注册

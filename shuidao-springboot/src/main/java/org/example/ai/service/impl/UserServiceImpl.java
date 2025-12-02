@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.example.ai.dto.ChangePasswordRequest;
+import org.example.ai.dto.HuaweiAccountLoginRequest;
 import org.example.ai.dto.LoginRequest;
 import org.example.ai.dto.LoginResponse;
 import org.example.ai.dto.RegisterRequest;
@@ -16,6 +17,7 @@ import org.example.ai.entity.SysUser;
 import org.example.ai.entity.SysUserStats;
 import org.example.ai.mapper.SysUserMapper;
 import org.example.ai.mapper.SysUserStatsMapper;
+import org.example.ai.service.HuaweiOAuthService;
 import org.example.ai.service.UserService;
 import org.springframework.beans.BeanUtils;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -40,6 +42,7 @@ public class UserServiceImpl implements UserService {
     private final SysUserMapper userMapper;
     private final SysUserStatsMapper userStatsMapper;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final HuaweiOAuthService huaweiOAuthService;
 
     @Override
     public LoginResponse login(LoginRequest request) {
@@ -67,21 +70,25 @@ public class UserServiceImpl implements UserService {
         // 4. 使用SaToken登录，自动生成token并存储到Redis
         StpUtil.login(user.getId());
         
-        // 5. 获取SaToken生成的token
+        // 6. 获取SaToken生成的token
         String token = StpUtil.getTokenValue();
         
-        // 6. 将用户信息存储到Session（SaToken的Session，存储在Redis中）
+        // 7. 将用户信息存储到Session（SaToken的Session，存储在Redis中）
+        // 注意：SaToken的Session不允许设置null值，需要做null检查
         StpUtil.getSession().set("userId", user.getId());
         StpUtil.getSession().set("username", user.getUsername());
-        StpUtil.getSession().set("address", user.getAddress());
+        if (user.getAddress() != null) {
+            StpUtil.getSession().set("address", user.getAddress());
+        }
+        StpUtil.getSession().set("role", user.getRole());
         
-        // 7. 更新用户统计信息（登录次数和最后登录时间）
+        // 8. 更新用户统计信息（登录次数和最后登录时间）
         updateUserLoginStats(user.getId());
         
-        log.info("✅ 用户登录成功: {} -> Token: {}, 已存储到Redis", 
-            user.getUsername(), token.substring(0, 10) + "...");
+        log.info("✅ 管理员登录成功: {} (角色: {}) -> Token: {}, 已存储到Redis", 
+            user.getUsername(), user.getRole(), token.substring(0, 10) + "...");
 
-        // 8. 转换为VO并返回（包含最新的统计信息）
+        // 9. 转换为VO并返回（包含最新的统计信息）
         UserVO userVO = convertToVO(user);
         return new LoginResponse(token, userVO);
     }
@@ -115,6 +122,7 @@ public class UserServiceImpl implements UserService {
         user.setEmail(request.getEmail());
         user.setNickname(request.getUsername()); // 默认昵称为用户名
         user.setStatus(1); // 默认启用
+        user.setRole("USER"); // 默认角色为普通用户
         user.setCreateTime(LocalDateTime.now());
 
         userMapper.insert(user);
@@ -127,6 +135,138 @@ public class UserServiceImpl implements UserService {
 
         log.info("用户注册成功: {}", user.getUsername());
         return convertToVO(user);
+    }
+
+    @Override
+    @Transactional
+    public LoginResponse huaweiAccountLogin(HuaweiAccountLoginRequest request) {
+        log.info("华为账号登录请求: authCode={}", request.getAuthorizationCode().substring(0, 10) + "...");
+        
+        // 1. 验证授权码并获取真实用户信息（调用华为OAuth服务器）
+        HuaweiAccountLoginRequest verifiedUserInfo = huaweiOAuthService.verifyAndGetUserInfo(request.getAuthorizationCode());
+        
+        // 如果验证服务返回null，表示跳过验证（开发模式），使用前端传来的数据
+        if (verifiedUserInfo == null) {
+            log.warn("⚠️ 授权码验证被跳过，使用前端数据（仅开发环境）");
+            verifiedUserInfo = request;
+        } else {
+            log.info("✅ 授权码验证成功，使用华为服务器返回的用户信息");
+            // 使用验证后的真实数据，但保留前端传来的授权码
+            verifiedUserInfo.setAuthorizationCode(request.getAuthorizationCode());
+            verifiedUserInfo.setIdToken(request.getIdToken());
+        }
+        
+        // 2. 检查必要字段
+        if (verifiedUserInfo.getOpenId() == null || verifiedUserInfo.getOpenId().isEmpty()) {
+            log.error("OpenID为空，登录失败");
+            throw new RuntimeException("华为账号信息异常，请重试");
+        }
+        
+        log.info("处理华为账号登录: OpenID={}", verifiedUserInfo.getOpenId());
+        
+        // 3. 根据华为OpenID查询用户
+        LambdaQueryWrapper<SysUser> query = new LambdaQueryWrapper<>();
+        query.eq(SysUser::getHuaweiOpenId, verifiedUserInfo.getOpenId());
+        SysUser user = userMapper.selectOne(query);
+        
+        // 4. 如果用户不存在，自动注册
+        if (user == null) {
+            log.info("华为账号首次登录，创建新用户: OpenID={}", verifiedUserInfo.getOpenId());
+            user = createUserFromHuaweiAccount(verifiedUserInfo);
+        } else {
+            log.info("华为账号用户已存在: username={}", user.getUsername());
+            
+            // 更新用户信息（如果有变化）
+            boolean needUpdate = false;
+            if (verifiedUserInfo.getDisplayName() != null && !verifiedUserInfo.getDisplayName().equals(user.getNickname())) {
+                user.setNickname(verifiedUserInfo.getDisplayName());
+                needUpdate = true;
+            }
+            if (verifiedUserInfo.getAvatarUrl() != null && !verifiedUserInfo.getAvatarUrl().equals(user.getAvatar())) {
+                user.setAvatar(verifiedUserInfo.getAvatarUrl());
+                needUpdate = true;
+            }
+            if (verifiedUserInfo.getEmail() != null && !verifiedUserInfo.getEmail().equals(user.getEmail())) {
+                user.setEmail(verifiedUserInfo.getEmail());
+                needUpdate = true;
+            }
+            if (needUpdate) {
+                userMapper.updateById(user);
+                log.info("更新华为账号用户信息: username={}", user.getUsername());
+            }
+        }
+        
+        // 5. 检查用户状态
+        if (user.getStatus() == 0) {
+            log.warn("登录失败: 账户被禁用 - {}", user.getUsername());
+            throw new RuntimeException("账户已被禁用");
+        }
+        
+        // 6. 使用SaToken登录，自动生成token并存储到Redis
+        StpUtil.login(user.getId());
+        
+        // 7. 获取SaToken生成的token
+        String token = StpUtil.getTokenValue();
+        
+        // 8. 将用户信息存储到Session（SaToken的Session，存储在Redis中）
+        // 注意：SaToken的Session不允许设置null值，需要做null检查
+        StpUtil.getSession().set("userId", user.getId());
+        StpUtil.getSession().set("username", user.getUsername());
+        if (user.getAddress() != null) {
+            StpUtil.getSession().set("address", user.getAddress());
+        }
+        StpUtil.getSession().set("role", user.getRole());
+        
+        // 9. 更新用户登录统计信息
+        updateUserLoginStats(user.getId());
+        
+        log.info("✅ 华为账号登录成功: {} -> Token: {}, 已存储到Redis", 
+            user.getUsername(), token.substring(0, 10) + "...");
+        
+        // 10. 转换为VO并返回
+        UserVO userVO = convertToVO(user);
+        return new LoginResponse(token, userVO);
+    }
+
+    /**
+     * 从华为账号信息创建新用户
+     */
+    @Transactional
+    private SysUser createUserFromHuaweiAccount(HuaweiAccountLoginRequest request) {
+        // 生成唯一用户名（基于OpenID）
+        String username = "huawei_" + request.getOpenId().substring(0, Math.min(12, request.getOpenId().length()));
+        
+        // 确保用户名唯一
+        int suffix = 1;
+        String finalUsername = username;
+        while (getUserByUsername(finalUsername) != null) {
+            finalUsername = username + "_" + suffix;
+            suffix++;
+        }
+        
+        // 创建用户
+        SysUser user = new SysUser();
+        user.setUsername(finalUsername);
+        user.setPassword(passwordEncoder.encode("HUAWEI_ACCOUNT_" + System.currentTimeMillis())); // 随机密码
+        user.setNickname(request.getDisplayName());
+        user.setEmail(request.getEmail());
+        user.setAvatar(request.getAvatarUrl());
+        user.setHuaweiOpenId(request.getOpenId());
+        user.setHuaweiUnionId(request.getUnionId());
+        user.setStatus(1); // 默认启用
+        user.setRole("USER"); // 默认角色为普通用户
+        user.setCreateTime(LocalDateTime.now());
+        
+        userMapper.insert(user);
+        
+        // 创建用户统计信息
+        SysUserStats stats = new SysUserStats();
+        stats.setUserId(user.getId());
+        stats.setLoginCount(0);
+        userStatsMapper.insert(stats);
+        
+        log.info("✅ 华为账号用户创建成功: username={}, OpenID={}", finalUsername, request.getOpenId());
+        return user;
     }
 
     @Override
@@ -262,7 +402,9 @@ public class UserServiceImpl implements UserService {
         userMapper.updateById(user);
         
         // 更新Redis中的用户信息
-        StpUtil.getSession().set("address", user.getAddress());
+        if (user.getAddress() != null) {
+            StpUtil.getSession().set("address", user.getAddress());
+        }
 
         return convertToVO(user);
     }
