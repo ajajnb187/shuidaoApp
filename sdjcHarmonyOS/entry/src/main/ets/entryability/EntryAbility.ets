@@ -2,6 +2,7 @@ import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.Ab
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { ReminderService } from '../services/ReminderService';
+import { EnvironmentDetector } from '../utils/EnvironmentDetector';
 
 const DOMAIN = 0x0000;
 
@@ -10,6 +11,13 @@ export default class EntryAbility extends UIAbility {
     // 设置全局 context，供 UserManager 等服务使用
     globalThis.abilityContext = this.context;
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate - Context已设置到globalThis');
+    
+    // 🔥 初始化环境检测，自动配置 API 地址
+    EnvironmentDetector.initialize(this.context).then(() => {
+      hilog.info(DOMAIN, 'testTag', '✅ 环境检测初始化完成');
+    }).catch((error: Error) => {
+      hilog.error(DOMAIN, 'testTag', '❌ 环境检测初始化失败:', error.message);
+    });
     
     this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');

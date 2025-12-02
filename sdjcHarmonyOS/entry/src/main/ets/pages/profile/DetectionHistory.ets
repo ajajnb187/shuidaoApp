@@ -3,6 +3,7 @@ import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { Colors, FontSizes, Spacing } from '../../constants/AppConstants';
 import { ApiService, DetectionRecord, DetectionStats } from '../../services/ApiService';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 @Entry
 @Component
@@ -173,7 +174,7 @@ struct DetectionHistory {
       Row({ space: 12 }) {
         // 🔥 检测图片缩略图
         if (item.imageUrl) {
-          Image(this.apiService.convertToProxyImageUrl(item.imageUrl))
+          Image(ImageUrlHelper.convertToAccessibleUrl(item.imageUrl, '[DetectionHistory-Image]'))
             .width(80)
             .height(80)
             .objectFit(ImageFit.Cover)
@@ -181,7 +182,7 @@ struct DetectionHistory {
             .backgroundColor('#F5F5F5')
             .onClick(() => {
               // 点击图片放大预览
-              const proxyUrl = this.apiService.convertToProxyImageUrl(item.imageUrl);
+              const proxyUrl = ImageUrlHelper.convertToAccessibleUrl(item.imageUrl, '[DetectionHistory-Preview]');
               if (proxyUrl) {
                 this.previewImageUrl = proxyUrl;
                 this.showImagePreview = true;

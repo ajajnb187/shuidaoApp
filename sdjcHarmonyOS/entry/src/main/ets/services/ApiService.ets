@@ -1015,6 +1015,12 @@ export class ApiService {
       }
 
     } catch (error) {
+      // 🔥 关键：如果是用户主动取消，不抛出错误
+      if (this.isStreamCancelled) {
+        console.info('[API] 流式请求被用户取消，正常退出');
+        return; // 正常退出，不抛出异常
+      }
+      
       console.error('[API] rcp流式请求异常:', error);
       
       // 提取友好的错误信息
@@ -1033,6 +1039,16 @@ export class ApiService {
         throw new Error('rcp流式请求异常');
       }
     } finally {
+      // 🔥 确保session被关闭
+      if (this.streamingSession) {
+        try {
+          this.streamingSession.close();
+          console.info('[API] 🧹 Finally块：Session已关闭');
+        } catch (e) {
+          console.warn('[API] 🧹 Finally块：Session关闭异常', e);
+        }
+      }
+      
       // 清理session引用和取消标志
       this.streamingSession = null;
       this.currentStreamRequestId = null;
@@ -1047,12 +1063,21 @@ export class ApiService {
     try {
       if (this.streamingSession && this.currentStreamRequestId) {
         console.info('[API] 正在取消流式请求，RequestID:', this.currentStreamRequestId);
-        // 设置取消标志，阻止后续回调处理数据
+        // 🔥 关键：先设置取消标志
         this.isStreamCancelled = true;
-        // RCP会话会在请求完成或出错时自动清理，这里只需要标记取消
+        
+        // 🔥 关键：调用 session.close() 真正关闭连接，触发后端onCancel
+        try {
+          this.streamingSession.close();
+          console.info('[API] ✅ Session已关闭，连接已断开');
+        } catch (closeError) {
+          console.warn('[API] Session关闭异常:', closeError);
+        }
+        
+        // 清理引用
         this.streamingSession = null;
         this.currentStreamRequestId = null;
-        console.info('[API] 流式请求已取消，后续数据将被忽略');
+        console.info('[API] 流式请求已取消');
         return true;
       } else {
         console.warn('[API] 没有活跃的流式请求可取消');
@@ -1824,28 +1849,33 @@ export class ApiService {
   }
 
   /**
-   * 🔥 将代理URL转换回原始MinIO URL（用于数据库存储）
-   * 确保数据库存储的是原始MinIO URL而不是代理URL
+   * 🔥 将完整代理URL转换为相对路径（用于数据库存储）
+   * 确保数据库存储的是相对路径格式
    * 
-   * 代理URL格式: http://10.0.2.2:8084/api/detection/image-proxy/xxx.jpg
-   * MinIO URL格式: http://localhost:9000/rice-disease-images/xxx.jpg
+   * 输入格式: http://10.0.2.2:8084/api/detection/image-proxy/xxx.jpg
+   * 输出格式: /api/detection/image-proxy/xxx.jpg
    */
   convertToOriginalImageUrl(proxyUrl: string | undefined): string | undefined {
     if (!proxyUrl) return undefined;
     
     try {
-      // 检查是否是代理URL
+      // 检查是否包含代理路径
       const proxyMatch = proxyUrl.match(/\/api\/detection\/image-proxy\/(.+)$/);
-      if (proxyMatch && proxyMatch[1]) {
-        const objectName = proxyMatch[1];
-        // 转换为原始MinIO URL（不带签名参数，后端会重新生成签名）
-        const originalUrl = `http://localhost:9000/rice-disease-images/${objectName}`;
-        console.info('[API] 🔄 代理URL转原始URL - 代理:', proxyUrl);
-        console.info('[API] 🔄 代理URL转原始URL - 原始:', originalUrl);
-        return originalUrl;
+      if (proxyMatch) {
+        // 提取相对路径部分
+        const relativePath = proxyUrl.substring(proxyUrl.indexOf('/api/detection/image-proxy/'));
+        console.info('[API] 🔄 完整URL转相对路径 - 原始:', proxyUrl);
+        console.info('[API] 🔄 完整URL转相对路径 - 结果:', relativePath);
+        return relativePath;
+      }
+      
+      // 检查是否已经是相对路径
+      if (proxyUrl.startsWith('/api/detection/image-proxy/')) {
+        console.info('[API] ✅ 已是相对路径:', proxyUrl);
+        return proxyUrl;
       }
     } catch (e) {
-      console.error('[API] ❌ 代理URL转换失败:', e);
+      console.error('[API] ❌ URL转换失败:', e);
     }
     
     return proxyUrl; // 不是代理URL或转换失败，返回原URL
@@ -2283,11 +2313,11 @@ export class ApiService {
   }
 
   /**
-   * 删除检测记录
+   * 删除检测记录（软删除）
    */
   async deleteDetectionRecord(recordId: string): Promise<ApiResponse<void>> {
-    const url = `${ApiConfig.getInstance().getBaseUrl()}/detection/${recordId}`;
-    console.info('[API] 删除检测记录');
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/detection-records/${recordId}`;
+    console.info('[API] 删除检测记录（软删除）');
 
     try {
       return await this.httpRequest<void>(url, http.RequestMethod.DELETE);
@@ -2302,11 +2332,30 @@ export class ApiService {
   }
 
   /**
-   * 清空检测历史
+   * 批量删除检测记录（软删除）
+   */
+  async batchDeleteDetectionRecords(recordIds: number[]): Promise<ApiResponse<void>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/detection-records/batch`;
+    console.info('[API] 批量删除检测记录', recordIds.length);
+
+    try {
+      return await this.httpRequest<void>(url, http.RequestMethod.DELETE, recordIds);
+    } catch (error) {
+      console.error('[API] 批量删除检测记录失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('批量删除检测记录失败');
+      }
+    }
+  }
+
+  /**
+   * 清空检测历史（软删除）
    */
   async clearDetectionHistory(): Promise<ApiResponse<void>> {
-    const url = `${ApiConfig.getInstance().getBaseUrl()}/detection/clear`;
-    console.info('[API] 清空检测历史');
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/detection-records/clear`;
+    console.info('[API] 清空检测历史（软删除）');
 
     try {
       return await this.httpRequest<void>(url, http.RequestMethod.DELETE);

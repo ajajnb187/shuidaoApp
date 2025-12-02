@@ -112,8 +112,10 @@ public class App {
                     finalMessage = manualRAGService.enhanceChatMessageWithRAG(enhancedQuestion);
                 }
                 
-                // 使用流式响应ChatClient（病虫害诊断），带记忆功能
-                streamChatClient
+                // 🔥 关键修复：使用Disposable来支持取消AI请求，并且立即在订阅回调中停止
+                final reactor.core.Disposable[] subscriptionHolder = new reactor.core.Disposable[1];
+                
+                subscriptionHolder[0] = streamChatClient
                         .prompt()
                         .user(finalMessage)
                         .toolCallbacks(toolCallbackProvider)
@@ -122,6 +124,15 @@ public class App {
                         .chatResponse()
                         .subscribe(
                             chatResponse -> {
+                                // 🔥 关键：每次回调都检查是否已取消，如果取消立即停止订阅
+                                if (fluxSink.isCancelled()) {
+                                    log.warn("⏹️ 客户端已断开，立即停止AI订阅，会话ID: {}", conversationId);
+                                    if (subscriptionHolder[0] != null && !subscriptionHolder[0].isDisposed()) {
+                                        subscriptionHolder[0].dispose();
+                                    }
+                                    return;
+                                }
+                                
                                 // 每个chunk到达时立即发送
                                 String content = chatResponse.getResult().getOutput().getText();
                                 if (content != null && !content.isEmpty()) {
@@ -143,18 +154,39 @@ public class App {
                                 }
                             },
                             error -> {
-                                log.error("AI流式诊断异常，会话ID: {}", conversationId, error);
-                                String errorMsg = error.getMessage() != null ? error.getMessage() : "AI诊断服务异常";
-                                fluxSink.next("{\"type\":\"error\",\"content\":\"❌ " + errorMsg + "\"}");
-                                fluxSink.error(error);
+                                if (!fluxSink.isCancelled()) {
+                                    log.error("AI流式诊断异常，会话ID: {}", conversationId, error);
+                                    String errorMsg = error.getMessage() != null ? error.getMessage() : "AI诊断服务异常";
+                                    fluxSink.next("{\"type\":\"error\",\"content\":\"❌ " + errorMsg + "\"}");
+                                    fluxSink.error(error);
+                                }
                             },
                             () -> {
-                                // 完成时发送完成消息
-                                fluxSink.next("{\"type\":\"complete\",\"content\":\"✅ AI诊断完成，可继续提问\"}");
-                                fluxSink.complete();
-                                log.info("AI流式诊断完成，会话ID: {}", conversationId);
+                                if (!fluxSink.isCancelled()) {
+                                    // 完成时发送完成消息
+                                    fluxSink.next("{\"type\":\"complete\",\"content\":\"✅ AI诊断完成，可继续提问\"}");
+                                    fluxSink.complete();
+                                    log.info("AI流式诊断完成，会话ID: {}", conversationId);
+                                }
                             }
                         );
+                
+                // 🔥 关键：当客户端断开连接时，取消AI订阅
+                fluxSink.onCancel(() -> {
+                    log.warn("⏹️ 客户端断开连接，取消AI请求，会话ID: {}", conversationId);
+                    if (subscriptionHolder[0] != null && !subscriptionHolder[0].isDisposed()) {
+                        subscriptionHolder[0].dispose();
+                        log.info("✅ AI订阅已取消，会话ID: {}", conversationId);
+                    }
+                });
+                
+                // 当FluxSink被释放时也取消订阅
+                fluxSink.onDispose(() -> {
+                    log.info("🧹 FluxSink被释放，清理资源，会话ID: {}", conversationId);
+                    if (subscriptionHolder[0] != null && !subscriptionHolder[0].isDisposed()) {
+                        subscriptionHolder[0].dispose();
+                    }
+                });
                         
             } catch (Exception e) {
                 log.error("AI流式诊断启动失败，会话ID: {}", conversationId, e);
@@ -181,9 +213,10 @@ public class App {
                 // 1. 使用手动RAG服务增强消息
                 String enhancedMessage = manualRAGService.enhanceDiagnosisMessageWithRAG(message);
                 
-                // 2. 使用流式响应ChatClient（病虫害诊断），不带记忆
-                // 注意：这里不传conversationId，所以不使用记忆功能
-                streamChatClient
+                // 🔥 关键修复：使用Disposable来支持取消AI请求，并且立即在订阅回调中停止
+                final reactor.core.Disposable[] subscriptionHolder = new reactor.core.Disposable[1];
+                
+                subscriptionHolder[0] = streamChatClient
                         .prompt()
                         .user(enhancedMessage)
                         .toolCallbacks(toolCallbackProvider)
@@ -191,6 +224,15 @@ public class App {
                         .chatResponse()
                         .subscribe(
                             chatResponse -> {
+                                // 🔥 关键：每次回调都检查是否已取消，如果取消立即停止订阅
+                                if (fluxSink.isCancelled()) {
+                                    log.warn("⏹️ 客户端已断开，立即停止AI订阅（无记忆模式）");
+                                    if (subscriptionHolder[0] != null && !subscriptionHolder[0].isDisposed()) {
+                                        subscriptionHolder[0].dispose();
+                                    }
+                                    return;
+                                }
+                                
                                 String content = chatResponse.getResult().getOutput().getText();
                                 if (content != null && !content.isEmpty()) {
                                     try {
@@ -209,17 +251,38 @@ public class App {
                                 }
                             },
                             error -> {
-                                log.error("AI流式诊断异常", error);
-                                String errorMsg = error.getMessage() != null ? error.getMessage() : "AI诊断服务异常";
-                                fluxSink.next("{\"type\":\"error\",\"content\":\"❌ " + errorMsg + "\"}");
-                                fluxSink.error(error);
+                                if (!fluxSink.isCancelled()) {
+                                    log.error("AI流式诊断异常", error);
+                                    String errorMsg = error.getMessage() != null ? error.getMessage() : "AI诊断服务异常";
+                                    fluxSink.next("{\"type\":\"error\",\"content\":\"❌ " + errorMsg + "\"}");
+                                    fluxSink.error(error);
+                                }
                             },
                             () -> {
-                                fluxSink.next("{\"type\":\"complete\",\"content\":\"✅ AI诊断完成\"}");
-                                fluxSink.complete();
-                                log.info("AI流式诊断完成（无记忆）");
+                                if (!fluxSink.isCancelled()) {
+                                    fluxSink.next("{\"type\":\"complete\",\"content\":\"✅ AI诊断完成\"}");
+                                    fluxSink.complete();
+                                    log.info("AI流式诊断完成（无记忆）");
+                                }
                             }
                         );
+                
+                // 🔥 关键：当客户端断开连接时，取消AI订阅
+                fluxSink.onCancel(() -> {
+                    log.warn("⏹️ 客户端断开连接，取消AI请求（无记忆模式）");
+                    if (subscriptionHolder[0] != null && !subscriptionHolder[0].isDisposed()) {
+                        subscriptionHolder[0].dispose();
+                        log.info("✅ AI订阅已取消（无记忆模式）");
+                    }
+                });
+                
+                // 当FluxSink被释放时也取消订阅
+                fluxSink.onDispose(() -> {
+                    log.info("🧹 FluxSink被释放，清理资源（无记忆模式）");
+                    if (subscriptionHolder[0] != null && !subscriptionHolder[0].isDisposed()) {
+                        subscriptionHolder[0].dispose();
+                    }
+                });
                         
             } catch (Exception e) {
                 log.error("AI流式诊断启动失败", e);

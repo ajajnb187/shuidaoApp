@@ -10,6 +10,10 @@
           {
             "include-subdomains": true,
             "name": "localhost"
+          },
+          {
+            "include-subdomains": true,
+            "name": "119.91.136.214"
           }
         ],
         "cleartextTrafficPermitted": true

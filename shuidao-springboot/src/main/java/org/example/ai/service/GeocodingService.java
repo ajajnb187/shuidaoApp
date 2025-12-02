@@ -26,26 +26,91 @@ public class GeocodingService {
     /**
      * 获取用户IP地址的大概位置（备选方案）
      * 当前端无法获取GPS时使用
+     * 
+     * @param request HTTP请求对象，用于获取用户真实IP
+     * @return 位置信息
      */
-    public String getLocationByIP() {
+    public String getLocationByIP(jakarta.servlet.http.HttpServletRequest request) {
         log.info("🌐 [备选] 开始通过IP获取大概位置...");
         
         try {
-            // 1. 获取公网IP
-            String publicIP = getPublicIP();
-            if (publicIP == null || publicIP.isEmpty()) {
-                log.warn("⚠️ 无法获取公网IP");
-                return "未知位置";
+            // 1. 从请求头获取用户真实IP
+            String userIP = org.example.ai.utils.IpUtils.getRealIp(request);
+            
+            if (userIP == null || userIP.isEmpty() || "unknown".equals(userIP)) {
+                log.warn("⚠️ 无法从请求获取用户IP，尝试获取服务器公网IP");
+                userIP = getPublicIP();
+            } else {
+                // 2. 检测是否为内网IP（本地开发环境）
+                if (org.example.ai.utils.IpUtils.isInternalIp(userIP)) {
+                    log.warn("⚠️ 检测到内网IP: {}（本地开发环境），改为获取服务器公网IP", userIP);
+                    String publicIP = getPublicIP();
+                    if (publicIP != null && !publicIP.isEmpty()) {
+                        log.info("✅ 成功获取服务器公网IP: {}", publicIP);
+                        userIP = publicIP;
+                    } else {
+                        log.error("❌ 无法获取服务器公网IP，使用内网IP尝试（可能失败）");
+                    }
+                }
             }
             
-            log.info("🌐 [备选] 获取到公网IP: {}", publicIP);
+            if (userIP == null || userIP.isEmpty()) {
+                log.warn("⚠️ 无法获取任何IP地址");
+                return null;
+            }
             
-            // 2. 通过高德地图IP定位API获取位置
-            return getLocationByIPFromAmap(publicIP);
+            log.info("🌐 [定位] 使用IP进行定位: {}", userIP);
+            
+            // 3. 通过高德地图IP定位API获取位置
+            return getLocationByIPFromAmap(userIP);
             
         } catch (Exception e) {
             log.error("❌ [备选] IP定位失败: {}", e.getMessage(), e);
-            return "未知位置";
+            return null;
+        }
+    }
+    
+    /**
+     * 通过IP字符串获取大概位置（用于异步场景）
+     * @param clientIp 客户端IP地址
+     * @return 位置信息
+     */
+    public String getLocationByIP(String clientIp) {
+        log.info("🌐 [异步定位] 开始通过IP获取大概位置...");
+        
+        try {
+            String userIP = clientIp;
+            
+            if (userIP == null || userIP.isEmpty() || "unknown".equals(userIP)) {
+                log.warn("⚠️ IP地址无效，尝试获取服务器公网IP");
+                userIP = getPublicIP();
+            } else {
+                // 检测是否为内网IP（本地开发环境）
+                if (org.example.ai.utils.IpUtils.isInternalIp(userIP)) {
+                    log.warn("⚠️ 检测到内网IP: {}（本地开发环境），改为获取服务器公网IP", userIP);
+                    String publicIP = getPublicIP();
+                    if (publicIP != null && !publicIP.isEmpty()) {
+                        log.info("✅ 成功获取服务器公网IP: {}", publicIP);
+                        userIP = publicIP;
+                    } else {
+                        log.error("❌ 无法获取服务器公网IP，使用内网IP尝试（可能失败）");
+                    }
+                }
+            }
+            
+            if (userIP == null || userIP.isEmpty()) {
+                log.warn("⚠️ 无法获取任何IP地址");
+                return null;
+            }
+            
+            log.info("🌐 [异步定位] 使用IP进行定位: {}", userIP);
+            
+            // 通过高德地图IP定位API获取位置
+            return getLocationByIPFromAmap(userIP);
+            
+        } catch (Exception e) {
+            log.error("❌ [异步定位] IP定位失败: {}", e.getMessage(), e);
+            return null;
         }
     }
     
@@ -85,7 +150,8 @@ public class GeocodingService {
     private String getLocationByIPFromAmap(String ip) {
         if (amapApiKey == null || amapApiKey.isEmpty() || "YOUR_AMAP_API_KEY_HERE".equals(amapApiKey)) {
             log.warn("⚠️ 高德地图API Key未配置，无法进行IP定位");
-            return "未知位置";
+            // 高德Key未配置时，直接尝试备用方式
+            return getLocationByIPFromFallback(ip);
         }
         
         try {
@@ -95,19 +161,148 @@ public class GeocodingService {
                 amapApiKey, ip
             );
             
-            log.info("🌐 [备选] 调用高德IP定位API: {}", url.replace(amapApiKey, "***KEY***"));
+            log.info("🌐 [主要] 调用高德IP定位API: {}", url.replace(amapApiKey, "***KEY***"));
             
             String response = restTemplate.getForObject(url, String.class);
             
+            log.info("📥 [主要] 高德API原始响应: {}", response);
+            
             if (response != null) {
-                return parseAmapIPResponse(response);
+                String result = parseAmapIPResponse(response);
+                // 如果高德返回null或"未知位置"，尝试备用方式
+                if (result == null || "未知位置".equals(result)) {
+                    log.info("🔄 [切换] 高德IP定位失败，尝试备用定位服务...");
+                    return getLocationByIPFromFallback(ip);
+                }
+                return result;
             }
             
         } catch (Exception e) {
-            log.error("❌ [备选] 高德IP定位API调用失败: {}", e.getMessage(), e);
+            log.error("❌ [主要] 高德IP定位API调用失败: {}", e.getMessage(), e);
         }
         
+        // 高德失败，尝试备用方式
+        log.info("🔄 [切换] 高德IP定位异常，尝试备用定位服务...");
+        return getLocationByIPFromFallback(ip);
+    }
+    
+    /**
+     * 备用IP定位方式：使用第三方公网IP定位服务
+     * 当高德IP定位失败时使用
+     */
+    private String getLocationByIPFromFallback(String ip) {
+        log.info("🌐 [备用] 开始使用第三方IP定位服务...");
+        
+        // 尝试多个备用服务
+        String result = null;
+        
+        // 1. 尝试 ipapi.co（无需Key，免费，有限额）
+        result = tryIpapiCo(ip);
+        if (result != null && !"未知位置".equals(result)) {
+            return result;
+        }
+        
+        // 2. 尝试 ip-api.com（无需Key，免费）
+        result = tryIpApi(ip);
+        if (result != null && !"未知位置".equals(result)) {
+            return result;
+        }
+        
+        log.warn("⚠️ [备用] 所有备用IP定位服务均失败");
         return "未知位置";
+    }
+    
+    /**
+     * 尝试使用 ipapi.co 进行IP定位
+     */
+    private String tryIpapiCo(String ip) {
+        try {
+            String url = String.format("https://ipapi.co/%s/json/", ip);
+            log.info("🌐 [备用1] 调用 ipapi.co API: {}", url);
+            
+            String response = restTemplate.getForObject(url, String.class);
+            log.info("📥 [备用1] ipapi.co 原始响应: {}", response);
+            
+            if (response != null) {
+                JsonNode root = objectMapper.readTree(response);
+                String regionName = root.path("region").asText("");
+                String city = root.path("city").asText("");
+                String error = root.path("error").asText("");
+                
+                if (!error.isEmpty()) {
+                    log.warn("⚠️ [备用1] ipapi.co 返回错误: {}", error);
+                    return null;
+                }
+                
+                log.info("🔍 [备用1] ipapi.co 返回 - 省: '{}', 市: '{}'", regionName, city);
+                
+                StringBuilder location = new StringBuilder();
+                if (!regionName.isEmpty()) {
+                    location.append(regionName);
+                }
+                if (!city.isEmpty() && !city.equals(regionName)) {
+                    location.append(city);
+                }
+                
+                String result = location.toString();
+                if (!result.isEmpty()) {
+                    log.info("✅ [备用1] ipapi.co 定位成功: {}", result);
+                    return result;
+                }
+            }
+            
+        } catch (Exception e) {
+            log.warn("⚠️ [备用1] ipapi.co 调用失败: {}", e.getMessage());
+        }
+        
+        return null;
+    }
+    
+    /**
+     * 尝试使用 ip-api.com 进行IP定位
+     */
+    private String tryIpApi(String ip) {
+        try {
+            String url = String.format("http://ip-api.com/json/%s?lang=zh-CN", ip);
+            log.info("🌐 [备用2] 调用 ip-api.com API: {}", url);
+            
+            String response = restTemplate.getForObject(url, String.class);
+            log.info("📥 [备用2] ip-api.com 原始响应: {}", response);
+            
+            if (response != null) {
+                JsonNode root = objectMapper.readTree(response);
+                String status = root.path("status").asText("");
+                
+                if ("success".equals(status)) {
+                    String regionName = root.path("regionName").asText("");
+                    String city = root.path("city").asText("");
+                    
+                    log.info("🔍 [备用2] ip-api.com 返回 - 省: '{}', 市: '{}'", regionName, city);
+                    
+                    StringBuilder location = new StringBuilder();
+                    if (!regionName.isEmpty()) {
+                        location.append(regionName);
+                    }
+                    if (!city.isEmpty() && !city.equals(regionName)) {
+                        location.append(city);
+                    }
+                    
+                    String result = location.toString();
+                    if (!result.isEmpty()) {
+                        log.info("✅ [备用2] ip-api.com 定位成功: {}", result);
+                        return result;
+                    }
+                } else {
+                    String message = root.path("message").asText("");
+                    log.warn("⚠️ [备用2] ip-api.com 返回错误: {}", message);
+                }
+            }
+            
+        } catch (Exception e) {
+            log.warn("⚠️ [备用2] ip-api.com 调用失败: {}", e.getMessage());
+        }
+        
+        return null;
     }
     
     /**
@@ -119,29 +314,71 @@ public class GeocodingService {
             String status = root.path("status").asText();
             
             if ("1".equals(status)) {
-                String province = root.path("province").asText("");
-                String city = root.path("city").asText("");
+                JsonNode provinceNode = root.path("province");
+                JsonNode cityNode = root.path("city");
+                
+                // 处理空数组[]的情况
+                String province = "";
+                String city = "";
+                
+                if (!provinceNode.isMissingNode() && !provinceNode.isArray()) {
+                    province = provinceNode.asText("");
+                }
+                
+                if (!cityNode.isMissingNode() && !cityNode.isArray()) {
+                    city = cityNode.asText("");
+                }
+                
+                log.info("🔍 [备选] 高德API返回 - 省: '{}', 市: '{}'", province, city);
                 
                 // 拼接省市
                 StringBuilder location = new StringBuilder();
-                if (!province.isEmpty() && !province.equals(city)) {
+                
+                // 处理各种情况
+                if (!province.isEmpty() && !city.isEmpty()) {
+                    // 都不为空
+                    if (province.equals(city)) {
+                        // 省市相同（如直辖市），只取一个
+                        location.append(province);
+                        log.info("🏙️ [备选] 检测到直辖市或省市相同: {}", province);
+                    } else {
+                        // 省市不同，拼接
+                        location.append(province).append(city);
+                        log.info("🏙️ [备选] 省市拼接: {}{}", province, city);
+                    }
+                } else if (!province.isEmpty()) {
+                    // 只有省
                     location.append(province);
-                }
-                if (!city.isEmpty()) {
+                    log.info("🏙️ [备选] 只有省信息: {}", province);
+                } else if (!city.isEmpty()) {
+                    // 只有市
                     location.append(city);
+                    log.info("🏙️ [备选] 只有市信息: {}", city);
+                } else {
+                    log.warn("⚠️ [备选] 省市信息都为空！");
                 }
                 
                 String result = location.toString();
+                if (result.isEmpty()) {
+                    log.warn("⚠️ [备选] IP定位解析结果为空");
+                    log.info("💡 [备选] 该IP可能是服务器IP或不在高德IP库中");
+                    log.info("💡 [备选] 建议：使用真实用户IP测试，或在前端启用GPS定位");
+                    // 当IP无法定位时，返回null让上层决定是否使用默认位置
+                    return null;
+                }
+                
                 log.info("✅ [备选] IP定位成功: {}", result);
-                return result.isEmpty() ? "未知位置" : result;
+                return result;
                 
             } else {
                 String info = root.path("info").asText("");
                 log.warn("⚠️ [备选] 高德IP定位API返回错误: {}", info);
+                log.warn("⚠️ [备选] 完整响应: {}", response);
             }
             
         } catch (Exception e) {
             log.error("❌ [备选] 解析IP定位响应失败: {}", e.getMessage(), e);
+            log.error("❌ [备选] 原始响应: {}", response);
         }
         
         return "未知位置";

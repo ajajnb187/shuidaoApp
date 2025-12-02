@@ -68,7 +68,7 @@ export struct Toast {
         })
       }
       .width('80%')
-      .position({ x: '10%', y: '10%' })
+      .position({ x: '10%', y: '45%' })
       .zIndex(2000)
     }
   }

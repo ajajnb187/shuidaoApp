@@ -59,7 +59,8 @@ spring:
 
   # MinIO 对象存储配置
   minio:
-    endpoint: http://localhost:9000      # MinIO服务地址
+    endpoint: http://localhost:9000      # MinIO服务地址（内部访问）
+    external-endpoint: http://119.91.136.214:9000  # 外部访问地址（给客户端用）
     access-key: minioadmin               # 访问密钥
     secret-key: minioadmin               # 密钥
     bucket-name: rag-documents           # RAG文档存储桶名称
@@ -184,8 +185,8 @@ mybatis-plus:
 huawei:
   account:
     # ⚠️ 必须配置：从 AppGallery Connect 获取
-    client-id: 1824820108447475520       # 替换为你的 Client ID
-    client-secret: D7EFD0088ED5EC134AC2B30AE8580280E0E7C6B14BACAC117F4406C536D9D97C  # 替换为你的 Client Secret
+    client-id: 6917590628023701170       # 应用的OAuth 2.0客户端ID
+    client-secret: b7f9acb3c335484d031a8e0be2fca51aaa618a32de04e46276906f039d46cff9  # 应用的Client Secret
     # OAuth接口地址（默认值，通常不需要修改）
     token-url: https://oauth-login.cloud.huawei.com/oauth2/v3/token
     user-info-url: https://account.cloud.huawei.com/rest.php

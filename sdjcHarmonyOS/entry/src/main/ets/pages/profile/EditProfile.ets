@@ -11,6 +11,7 @@ import { Colors, FontSizes, Spacing } from '../../constants/AppConstants';
 import { CustomButton, ButtonType, ButtonSize } from '../../components/common/CustomButton';
 import { Toast, ToastType } from '../../components/common/Toast';
 import { ImageUtils } from '../../utils/CommonUtils';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 @Entry
 @Component
@@ -39,34 +40,6 @@ struct EditProfile {
       this.address = this.currentUser.address || '';
       this.avatarUrl = this.currentUser.avatar || '';
     }
-  }
-
-  /**
-   * 🔥 将MinIO头像URL转换为后端代理URL
-   * 解决HarmonyOS模拟器无法直接访问MinIO签名URL的问题
-   * 
-   * MinIO URL格式: http://localhost:9000/user-avatars/xxx.jpg?签名参数
-   * 代理URL格式: http://10.0.2.2:8084/api/user/avatar-proxy/xxx.jpg
-   */
-  private convertAvatarToProxyUrl(minioUrl: string | undefined): string | undefined {
-    if (!minioUrl) return undefined;
-    
-    try {
-      // 匹配 MinIO URL 中的对象名（user-avatars bucket）
-      const match = minioUrl.match(/user-avatars\/([^?]+)/);
-      if (match && match[1]) {
-        const objectName = match[1];
-        // 使用后端代理接口
-        const proxyUrl = `http://10.0.2.2:8084/api/user/avatar-proxy/${objectName}`;
-        console.info('[EditProfile] 🔄 头像URL转换 - 原始:', minioUrl);
-        console.info('[EditProfile] 🔄 头像URL转换 - 代理:', proxyUrl);
-        return proxyUrl;
-      }
-    } catch (e) {
-      console.error('[EditProfile] ❌ 头像URL转换失败:', e);
-    }
-    
-    return minioUrl; // 转换失败，返回原URL
   }
 
   // 显示提示消息
@@ -272,7 +245,6 @@ struct EditProfile {
             .width(24)
             .height(24)
             .fillColor(Colors.PRIMARY)
-            .padding(8)
             .onClick(() => {
               router.back({
                 url: 'pages/MainTabs'
@@ -288,7 +260,6 @@ struct EditProfile {
 
           Text('   ')
             .fontSize(FontSizes.LARGE)
-            .padding(8)
         }
         .width('100%')
         .padding(Spacing.MEDIUM)
@@ -307,7 +278,7 @@ struct EditProfile {
               // 头像预览和选择按钮
               Column({ space: 12 }) {
                 // 头像预览
-                Image(this.selectedImageUri || this.convertAvatarToProxyUrl(this.avatarUrl) || ImageUtils.getDefaultAvatar(this.currentUser?.username || ''))
+                Image(this.selectedImageUri || ImageUrlHelper.convertToAccessibleUrl(this.avatarUrl, '[EditProfile-Avatar]') || ImageUtils.getDefaultAvatar(this.currentUser?.username || ''))
                   .width(100)
                   .height(100)
                   .borderRadius(50)

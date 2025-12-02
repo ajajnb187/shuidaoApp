@@ -31,6 +31,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -112,7 +113,8 @@ public class CommunityController {
     @PostMapping("/posts")
     public ApiResponse<CommunityPostInfo> createPost(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "帖子创建请求数据", required = true)
-            @RequestBody /* @Valid */ CommunityPostCreateRequest request) {
+            @RequestBody /* @Valid */ CommunityPostCreateRequest request,
+            HttpServletRequest httpRequest) {
         
         // 🔥 从 SaToken 获取当前登录用户ID
         Long userId = StpUtil.getLoginIdAsLong();
@@ -126,7 +128,7 @@ public class CommunityController {
             if (!limiter.tryAcquire()) {
                 return ApiResponse.error("发帖过于频繁，请稍后再试");
             }
-            CommunityPostInfo post = communityService.createPost(userId, request);
+            CommunityPostInfo post = communityService.createPost(userId, request, httpRequest);
             return ApiResponse.success(post);
         } catch (Exception e) {
             log.error("创建帖子失败", e);
@@ -463,12 +465,13 @@ public class CommunityController {
                description = "获取用户当前位置信息，支持前端GPS定位和后端IP定位")
     @GetMapping("/location")
     public ApiResponse<String> getCurrentLocation(
-            @Parameter(description = "前端GPS定位结果") @RequestParam(required = false) String gpsLocation) {
+            @Parameter(description = "前端GPS定位结果") @RequestParam(required = false) String gpsLocation,
+            HttpServletRequest request) {
         
         log.info("获取当前位置，GPS定位: {}", gpsLocation);
 
         try {
-            String location = communityService.determineUserLocation(gpsLocation);
+            String location = communityService.determineUserLocation(gpsLocation, request);
             return ApiResponse.success(location);
         } catch (Exception e) {
             log.error("获取位置信息失败", e);

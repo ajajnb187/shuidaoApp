@@ -51,6 +51,10 @@
       {
         "name": "network-config",
         "resource": "$profile:network_config"
+      },
+      {
+        "name": "client_id",
+        "value": "6917590628023701170"
       }
     ],
     "requestPermissions": [
@@ -63,6 +67,8 @@
       {
         "name": "ohos.permission.VIBRATE"
       },
+      // ========== 暂时禁用相机和相册权限 ==========
+      // 需要时取消注释即可恢复
       {
         "name": "ohos.permission.READ_IMAGEVIDEO",
         "reason": "$string:permission_read_imagevideo_reason",
@@ -93,6 +99,11 @@
           "when": "inuse"
         }
       },
+      // ========== 禁用结束 ==========
+      
+      // ========== 暂时禁用剪贴板和定位权限（超出normal等级）==========
+      // READ_PASTEBOARD是system_basic等级，normal应用无法使用
+      // LOCATION权限需要ACL或更高APL等级
       {
         "name": "ohos.permission.READ_PASTEBOARD",
         "reason": "$string:permission_read_pasteboard_reason",
@@ -123,6 +134,7 @@
           "when": "inuse"
         }
       }
+      // ========== 禁用结束 ==========
     ]
   }
 }

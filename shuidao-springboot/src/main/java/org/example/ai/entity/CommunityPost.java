@@ -103,6 +103,13 @@ public class CommunityPost {
     private Integer isFeatured;
 
     /**
+     * 是否私密（仅自己可见）：1是，0否
+     * 当检测到敏感内容时自动设置为1
+     */
+    @TableField("is_private")
+    private Integer isPrivate;
+
+    /**
      * 创建时间
      */
     @TableField(value = "create_time", fill = FieldFill.INSERT)

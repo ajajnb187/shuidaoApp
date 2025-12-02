@@ -1,11 +1,15 @@
 package org.example.ai.entity;
 
-import com.baomidou.mybatisplus.annotation.*;
+import java.time.LocalDateTime;
+
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+
 import lombok.Data;
 import lombok.experimental.Accessors;
-
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
 
 /**
  * 检测历史记录实体类
@@ -93,4 +97,11 @@ public class DetectionRecord {
      */
     @TableField(value = "update_time", fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updateTime;
+
+    /**
+     * 是否删除（0=正常 1=已删除）
+     * 用户删除为软删除，管理员删除才是物理删除
+     */
+    @TableField("is_deleted")
+    private Integer isDeleted;
 }

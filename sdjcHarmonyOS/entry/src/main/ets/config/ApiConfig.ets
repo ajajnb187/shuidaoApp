@@ -20,10 +20,10 @@ export class ApiConfig {
   public static readonly ENVIRONMENTS: EnvironmentConfig = {
     // 模拟器环境 - 使用 10.0.2.2 访问宿主机
     SIMULATOR: 'http://10.0.2.2:8084/api',
-    // 真机开发环境 - 需要替换为你的开发机IP
-    DEVELOPMENT: 'http://192.168.1.100:8084/api',
+    // 真机开发环境（腾讯云服务器）
+    DEVELOPMENT: 'http://119.91.136.214:8084/api',
     // 生产环境
-    PRODUCTION: 'https://your-production-api.com/api',
+    PRODUCTION: 'http://119.91.136.214:8084/api',
     // 本地测试
     LOCAL: 'http://localhost:8084/api'
   };
@@ -32,18 +32,20 @@ export class ApiConfig {
   public static readonly PYTHON_INFERENCE: EnvironmentConfig = {
     // 模拟器环境
     SIMULATOR: 'http://10.0.2.2:8888/api/detect',
-    // 真机开发环境
-    DEVELOPMENT: 'http://192.168.1.100:8888/api/detect',
+    // 真机开发环境（腾讯云服务器）
+    DEVELOPMENT: 'http://119.91.136.214:8888/api/detect',
     // 生产环境
-    PRODUCTION: 'https://your-production-api.com:8888/api/detect',
+    PRODUCTION: 'http://119.91.136.214:8888/api/detect',
     // 本地测试
     LOCAL: 'http://localhost:8888/api/detect'
   };
   
   // 当前使用的API基地址
+  // 默认使用模拟器环境，启动时由 EnvironmentDetector 自动检测并设置
   private currentBaseUrl: string = ApiConfig.ENVIRONMENTS.SIMULATOR;
   
   // 当前使用的Python推理服务地址
+  // 默认使用模拟器环境，启动时由 EnvironmentDetector 自动检测并设置
   private currentPythonInferenceUrl: string = ApiConfig.PYTHON_INFERENCE.SIMULATOR;
   
   static getInstance(): ApiConfig {

@@ -24,6 +24,7 @@ export interface Post {
   views: number;
   isLiked: boolean;
   isBookmarked: boolean;
+  isPrivate?: boolean;       // 是否私密（仅自己可见），AI检测到敏感内容时自动设置
   createTime: string;
   updateTime?: string;
   location?: string;

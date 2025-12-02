@@ -5,13 +5,13 @@
         "name": "default",
         "type": "HarmonyOS",
         "material": {
-          "storeFile": "D:/yoloV8shuidaojiance/sdjcHarmonyOS/key/.p12",
+          "storeFile": "./key/.p12",
           "storePassword": "0000001D17E76F19EAF3FC391C412B2D78785C14EA63E3E20559DC989EF005CF23BDA1014765F3F446B9C37702",
           "keyAlias": "sd",
           "keyPassword": "0000001DDAB153F411649146371ECA6BDB5229EA71CAF33FCCA78F71CB7C3E97772D90F15F69B66D892DF55963",
           "signAlg": "SHA256withECDSA",
-          "profile": "D:/yoloV8shuidaojiance/sdjcHarmonyOS/key/shuidaoRelease.p7b",
-          "certpath": "D:/yoloV8shuidaojiance/sdjcHarmonyOS/key/sd.cer"
+          "profile": "./key/shuidaoRelease.p7b",
+          "certpath": "./key/sd.cer"
         }
       }
     ],

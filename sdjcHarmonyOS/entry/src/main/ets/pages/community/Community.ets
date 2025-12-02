@@ -8,6 +8,7 @@ import { Toast, ToastType } from '../../components/common/Toast';
 import { DateUtils, StringUtils } from '../../utils/CommonUtils';
 import { UserManager, User } from '../../models/UserModel';
 import geoLocationManager from '@ohos.geoLocationManager';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 // 用户信息接口
 interface UserInfo {
@@ -33,6 +34,7 @@ export struct Community {
   @State postType: PostType = PostType.EXPERIENCE;
   @State postTags: string[] = [];
   @State postLocation: string = '';
+  @State isAIGenerating: boolean = false;  // AI是否正在生成内容
   
   // 对话框控制器
   private createPostDialogController: CustomDialogController | null = null;
@@ -201,8 +203,19 @@ export struct Community {
   // 打开发布帖子对话框
   private openPublishDialog(): void {
     console.info('[Community] 📝 打开发布帖子对话框');
-    // 这里可以添加打开发布对话框的逻辑
-    // 目前暂时只记录日志
+    
+    // 检查是否有分享的检测数据
+    const shareData = AppStorage.get<ShareDetectionData>('shareDetectionData');
+    if (shareData && shareData.timestamp) {
+      // 有分享数据，调用分享发布流程
+      console.info('[Community] 📤 检测到分享数据，打开分享发布框');
+      this.shareDetectionData = shareData;
+      this.openPublishFromShare();
+    } else {
+      // 无分享数据，打开空白发布框
+      console.info('[Community] 📝 无分享数据，打开空白发布框');
+      this.createNewPost();
+    }
   }
 
   // 省市数据
@@ -597,6 +610,7 @@ export struct Community {
 
   /**
    * 从检测分享打开发布框（由MainTabs触发）
+   * 🚀 优化：先打开发布框，再异步生成AI内容
    */
   private async openPublishFromShare() {
     console.info('[Community] 🎉 从分享打开发布框');
@@ -610,17 +624,17 @@ export struct Community {
     // 清空旧数据
     this.clearPostForm();
     
-    // 填充分享数据
+    // 填充分享数据（图片和检测结果）
     this.postImages = [this.shareDetectionData.imageUrl];
     this.postDetectionResult = this.shareDetectionData.detectionResult;
     
-    // 显示加载提示
-    this.showToastMessage('正在AI智能生成帖子...', ToastType.INFO);
+    // 设置AI生成状态和占位内容
+    this.isAIGenerating = true;
+    this.postTitle = 'AI正在生成标题...';
+    this.postContent = 'AI正在智能生成帖子内容，请稍候...\n\n检测到的病虫害：' + 
+                        this.shareDetectionData.diseases.join('、');
     
-    // 调用AI生成帖子内容（初次生成，使用AI推荐类型）
-    await this.generatePostContentByAI(true);
-    
-    // 打开发布对话框
+    // 🔥 立即打开发布对话框（显示加载状态）
     this.createPostDialogController = new CustomDialogController({
       builder: () => {
         this.CreatePostDialog()
@@ -637,7 +651,14 @@ export struct Community {
     });
     
     this.createPostDialogController.open();
-    console.info('[Community] ✅ 分享发布框已打开');
+    console.info('[Community] ✅ 发布框已打开，开始AI生成内容...');
+    
+    // 🤖 异步调用AI生成帖子内容（初次生成，使用AI推荐类型）
+    setTimeout(async () => {
+      await this.generatePostContentByAI(true);
+      this.isAIGenerating = false;
+      console.info('[Community] ✅ AI内容生成完成');
+    }, 100);  // 短延迟确保UI已渲染
   }
   
   /**
@@ -1173,34 +1194,6 @@ export struct Community {
     return authorName;
   }
 
-  /**
-   * 🔥 将MinIO头像URL转换为后端代理URL
-   * 解决HarmonyOS模拟器无法直接访问MinIO签名URL的问题
-   * 
-   * MinIO URL格式: http://localhost:9000/user-avatars/xxx.jpg?签名参数
-   * 代理URL格式: http://10.0.2.2:8084/api/user/avatar-proxy/xxx.jpg
-   */
-  private convertAvatarToProxyUrl(minioUrl: string | undefined): string | undefined {
-    if (!minioUrl) return undefined;
-    
-    try {
-      // 匹配 MinIO URL 中的对象名（user-avatars bucket）
-      const match = minioUrl.match(/user-avatars\/([^?]+)/);
-      if (match && match[1]) {
-        const objectName = match[1];
-        // 使用后端代理接口
-        const proxyUrl = `http://10.0.2.2:8084/api/user/avatar-proxy/${objectName}`;
-        console.info('[Community] 🔄 头像URL转换 - 原始:', minioUrl);
-        console.info('[Community] 🔄 头像URL转换 - 代理:', proxyUrl);
-        return proxyUrl;
-      }
-    } catch (e) {
-      console.error('[Community] ❌ 头像URL转换失败:', e);
-    }
-    
-    return minioUrl; // 转换失败，返回原URL
-  }
-
   // 获取当前用户的昵称和ID
   private getCurrentUserInfo(): UserInfo {
     if (this.currentUser) {
@@ -1374,7 +1367,7 @@ export struct Community {
                 Row({ space: 12 }) {
                   // 作者头像（增强样式）
                   Stack() {
-                    Image(this.convertAvatarToProxyUrl(post.authorAvatar) || $r('app.media.startIcon'))
+                    Image(ImageUrlHelper.convertToAccessibleUrl(post.authorAvatar, '[Community-Avatar]') || $r('app.media.startIcon'))
                       .width(44)
                       .height(44)
                       .borderRadius(22)
@@ -1403,6 +1396,17 @@ export struct Community {
                       Text('✔️')
                         .fontSize(12)
                         .fontColor('#4CAF50')
+                      
+                      // 🔒 私密标识（仅自己可见）
+                      if (post.isPrivate) {
+                        Text('🔒 仅自己可见')
+                          .fontSize(11)
+                          .fontColor('#FF9800')
+                          .fontWeight(FontWeight.Medium)
+                          .backgroundColor('#FFF3E0')
+                          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                          .borderRadius(10)
+                      }
 
                       Blank()
 
@@ -1461,7 +1465,7 @@ export struct Community {
                   if (post.images && post.images.length > 0) {
                     Column({ space: 8 }) {
                       // 图片容器
-                      Image(this.apiService.convertToProxyImageUrl(post.images?.[0]))
+                      Image(ImageUrlHelper.convertToAccessibleUrl(post.images?.[0], '[Community-PostImage]'))
                         .width('100%')
                         .aspectRatio(1.2) // 16:10 比例，类似抖音
                         .objectFit(ImageFit.Cover)
@@ -1470,7 +1474,7 @@ export struct Community {
                         .onClick(() => {
                           // 点击图片放大预览
                           if (post.images && post.images.length > 0) {
-                            this.previewImageUrl = this.apiService.convertToProxyImageUrl(post.images[0]) || '';
+                            this.previewImageUrl = ImageUrlHelper.convertToAccessibleUrl(post.images[0], '[Community-Preview]') || '';
                             this.showImagePreview = true;
                             console.info('[Community] 📷 预览帖子图片:', this.previewImageUrl);
                           }
@@ -1765,10 +1769,33 @@ export struct Community {
   @Builder
   CreatePostDialog() {
     Column({ space: 16 }) {
-      Text('发布帖子')
-        .fontSize(FontSizes.LARGE)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(Colors.TEXT_PRIMARY)
+      // 标题栏：显示AI生成状态
+      Row({ space: 8 }) {
+        Text('发布帖子')
+          .fontSize(FontSizes.LARGE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(Colors.TEXT_PRIMARY)
+        
+        // AI生成中的提示
+        if (this.isAIGenerating) {
+          Row({ space: 4 }) {
+            LoadingProgress()
+              .width(16)
+              .height(16)
+              .color(Colors.PRIMARY)
+            
+            Text('AI回复中...')
+              .fontSize(FontSizes.SMALL)
+              .fontColor(Colors.PRIMARY)
+              .fontWeight(FontWeight.Medium)
+          }
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .backgroundColor('#E3F2FD')
+          .borderRadius(12)
+        }
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.SpaceBetween)
 
       // 图片预览（如果有分享图片）
       if (this.postImages.length > 0) {
@@ -1839,12 +1866,17 @@ export struct Community {
           .fontColor(Colors.TEXT_PRIMARY)
           .alignSelf(ItemAlign.Start)
 
-        TextInput({ placeholder: '请输入帖子标题', text: this.postTitle })
+        TextInput({ 
+          placeholder: this.isAIGenerating ? 'AI正在生成标题...' : '请输入帖子标题', 
+          text: this.postTitle 
+        })
           .onChange((value: string) => {
             this.postTitle = value;
           })
           .backgroundColor(Colors.BACKGROUND)
           .maxLength(200)
+          .enabled(!this.isAIGenerating)  // AI生成中禁用编辑
+          .opacity(this.isAIGenerating ? 0.6 : 1)
       }
 
       // 内容输入
@@ -1855,13 +1887,18 @@ export struct Community {
           .fontColor(Colors.TEXT_PRIMARY)
           .alignSelf(ItemAlign.Start)
 
-        TextArea({ placeholder: '分享你的经验、问题或想法...', text: this.postContent })
+        TextArea({ 
+          placeholder: this.isAIGenerating ? 'AI正在智能生成内容...' : '分享你的经验、问题或想法...', 
+          text: this.postContent 
+        })
           .onChange((value: string) => {
             this.postContent = value;
           })
           .backgroundColor(Colors.BACKGROUND)
           .height(120)
           .maxLength(5000)
+          .enabled(!this.isAIGenerating)  // AI生成中禁用编辑
+          .opacity(this.isAIGenerating ? 0.6 : 1)
       }
 
       // 发布地点显示（GPS自动获取，仅显示）
@@ -2016,7 +2053,7 @@ export struct Community {
       Column({ space: 12 }) {
         // 作者信息
         Row({ space: 12 }) {
-          Image(this.convertAvatarToProxyUrl(this.selectedPost.authorAvatar) || $r('app.media.startIcon'))
+          Image(ImageUrlHelper.convertToAccessibleUrl(this.selectedPost.authorAvatar, '[Community-DetailAvatar]') || $r('app.media.startIcon'))
             .width(40)
             .height(40)
             .borderRadius(20)
@@ -2050,12 +2087,27 @@ export struct Community {
         .fontColor(Colors.TEXT_PRIMARY)
         .width('100%')
         .textAlign(TextAlign.Start)
+      
+      // 🔒 私密标识（详情页）
+      if (this.selectedPost.isPrivate) {
+        Row({ space: 6 }) {
+          Text('🔒')
+            .fontSize(14)
+          Text('仅自己可见')
+            .fontSize(FontSizes.SMALL)
+            .fontColor('#FF9800')
+            .fontWeight(FontWeight.Medium)
+        }
+        .backgroundColor('#FFF3E0')
+        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        .borderRadius(12)
+      }
 
       // 🔥 帖子图片（详情页）
       if (this.selectedPost.images && this.selectedPost.images.length > 0) {
         Column({ space: 8 }) {
           // 图片容器
-          Image(this.apiService.convertToProxyImageUrl(this.selectedPost.images?.[0]))
+          Image(ImageUrlHelper.convertToAccessibleUrl(this.selectedPost.images?.[0], '[Community-DetailImage]'))
             .width('100%')
             .aspectRatio(1.2)
             .objectFit(ImageFit.Cover)
@@ -2064,7 +2116,7 @@ export struct Community {
             .onClick(() => {
               // 点击图片在详情弹窗内部预览
               if (this.selectedPost && this.selectedPost.images && this.selectedPost.images.length > 0) {
-                const currentImageUrl = this.apiService.convertToProxyImageUrl(this.selectedPost.images[0]);
+                const currentImageUrl = ImageUrlHelper.convertToAccessibleUrl(this.selectedPost.images[0], '[Community-DetailPreview]');
                 if (currentImageUrl) {
                   this.detailPreviewImageUrl = currentImageUrl;
                   this.showDetailImagePreview = true;
@@ -2174,7 +2226,7 @@ export struct Community {
   CommentItem(comment: Comment, isReply: boolean) {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        Image(this.convertAvatarToProxyUrl(comment.authorAvatar) || $r('app.media.startIcon'))
+        Image(ImageUrlHelper.convertToAccessibleUrl(comment.authorAvatar, '[Community-CommentAvatar]') || $r('app.media.startIcon'))
           .width(32)
           .height(32)
           .borderRadius(16)

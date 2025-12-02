@@ -31,3 +31,14 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Python ###
+venv/
+*.pyc
+__pycache__/
+*.py[cod]
+*$py.class
+
+### Model Files ###
+src/main/resources/model/*.pt
+y8-Service/src/main/resources/model/*.pt

@@ -80,6 +80,16 @@
           >
             导出选中 ({{ selectedRecords.length }})
           </el-button>
+          <el-button
+            type="danger"
+            :icon="Delete"
+            @click="handleBatchDelete"
+            :disabled="selectedRecords.length === 0"
+            :loading="deleting"
+            style="margin-left: 10px"
+          >
+            批量删除
+          </el-button>
         </el-col>
       </el-row>
     </div>
@@ -180,9 +190,9 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { getAllDetectionRecords, getGlobalDetectionStats, getDiseaseNames, exportDataset } from '@/api/detection'
-import { ElMessage } from 'element-plus'
-import { Refresh, Document, Calendar, TrendCharts, Download, Close, ZoomIn, ZoomOut, RefreshRight } from '@element-plus/icons-vue'
+import { getAllDetectionRecords, getGlobalDetectionStats, getDiseaseNames, exportDataset, batchDeleteRecords } from '@/api/detection'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Refresh, Document, Calendar, TrendCharts, Download, Delete, Close, ZoomIn, ZoomOut, RefreshRight } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 
 const loading = ref(false)
@@ -195,6 +205,7 @@ const selectedDisease = ref('')
 const diseaseNames = ref([])
 const selectedRecords = ref([])
 const exporting = ref(false)
+const deleting = ref(false)
 const imagePreviewVisible = ref(false)
 const currentPreviewImage = ref('')
 const imageScale = ref(1)
@@ -382,6 +393,48 @@ const handleExport = async () => {
     ElMessage.error('导出失败，请重试')
   } finally {
     exporting.value = false
+  }
+}
+
+const handleBatchDelete = async () => {
+  if (selectedRecords.value.length === 0) {
+    ElMessage.warning('请先选择要删除的记录')
+    return
+  }
+
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除选中的 ${selectedRecords.value.length} 条记录吗？此操作不可恢复！`,
+      '警告',
+      {
+        confirmButtonText: '确定删除',
+        cancelButtonText: '取消',
+        type: 'warning',
+        confirmButtonClass: 'el-button--danger'
+      }
+    )
+
+    deleting.value = true
+    const recordIds = selectedRecords.value.map(r => r.id)
+
+    await batchDeleteRecords(recordIds)
+
+    ElMessage.success(`成功删除 ${selectedRecords.value.length} 条记录`)
+    
+    // 清空选择
+    selectedRecords.value = []
+    
+    // 重新加载数据
+    await loadRecords()
+    await loadStats()
+    
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
+      ElMessage.error('删除失败，请重试')
+    }
+  } finally {
+    deleting.value = false
   }
 }
 

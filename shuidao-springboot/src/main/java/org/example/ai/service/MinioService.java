@@ -44,6 +44,12 @@ public class MinioService {
     
     @Value("${spring.minio.avatar-bucket}")
     private String avatarBucket;
+    
+    @Value("${spring.minio.endpoint}")
+    private String internalEndpoint;
+    
+    @Value("${spring.minio.external-endpoint:}")
+    private String externalEndpoint;
 
     /**
      * 初始化，确保存储桶存在
@@ -218,7 +224,7 @@ public class MinioService {
      * @return 预签名URL
      */
     public String getPresignedUrl(String objectName, int expiry) throws Exception {
-        return minioClient.getPresignedObjectUrl(
+        String url = minioClient.getPresignedObjectUrl(
                 GetPresignedObjectUrlArgs.builder()
                         .bucket(bucketName)
                         .object(objectName)
@@ -226,6 +232,14 @@ public class MinioService {
                         .method(io.minio.http.Method.GET)  // 指定HTTP方法为GET
                         .build()
         );
+        
+        // 如果配置了外部访问地址，替换URL中的内部地址
+        if (externalEndpoint != null && !externalEndpoint.isEmpty()) {
+            url = url.replace(internalEndpoint, externalEndpoint);
+            log.debug("预签名URL地址替换: {} -> {}", internalEndpoint, externalEndpoint);
+        }
+        
+        return url;
     }
 
     /**
@@ -351,7 +365,7 @@ public class MinioService {
      * @return 预签名URL
      */
     public String getDetectionImageUrl(String objectName, int expiry) throws Exception {
-        return minioClient.getPresignedObjectUrl(
+        String url = minioClient.getPresignedObjectUrl(
                 GetPresignedObjectUrlArgs.builder()
                         .bucket(detectionBucket)
                         .object(objectName)
@@ -359,6 +373,13 @@ public class MinioService {
                         .method(io.minio.http.Method.GET)
                         .build()
         );
+        
+        // 替换为外部访问地址
+        if (externalEndpoint != null && !externalEndpoint.isEmpty()) {
+            url = url.replace(internalEndpoint, externalEndpoint);
+        }
+        
+        return url;
     }
     
     /**
@@ -418,7 +439,7 @@ public class MinioService {
      * @return 预签名URL
      */
     public String getAvatarUrl(String objectName, int expiry) throws Exception {
-        return minioClient.getPresignedObjectUrl(
+        String url = minioClient.getPresignedObjectUrl(
                 GetPresignedObjectUrlArgs.builder()
                         .bucket(avatarBucket)
                         .object(objectName)
@@ -426,6 +447,13 @@ public class MinioService {
                         .method(io.minio.http.Method.GET)
                         .build()
         );
+        
+        // 替换为外部访问地址
+        if (externalEndpoint != null && !externalEndpoint.isEmpty()) {
+            url = url.replace(internalEndpoint, externalEndpoint);
+        }
+        
+        return url;
     }
     
     /**

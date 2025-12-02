@@ -20,6 +20,7 @@ import { Toast, ToastType } from '../../components/common/Toast';
 import { DateUtils, StringUtils } from '../../utils/CommonUtils';
 import { CustomInput } from '../../components/common/CustomInput';
 import { ClipboardUtils } from '../../utils/ClipboardUtils';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 import { ConversationSelectorDialog, ConversationItem } from '../../components/detection/ConversationSelectorDialog';
 import { ConversationSideBar } from '../../components/detection/ConversationSideBar';
 import { ParticleBackground } from '../../components/common/ParticleBackground';
@@ -674,8 +675,8 @@ export struct Detection {
               }
             }
             
-            // 🔥 使用后端代理URL访问MinIO图片（解决签名验证问题）
-            const displayImageUrl = this.convertToProxyImageUrl(msg.imageUrl);
+            // 🔥 使用公共工具转换图片URL
+            const displayImageUrl = ImageUrlHelper.convertToAccessibleUrl(msg.imageUrl, '[Detection-History]');
             
             const chatMessage: ChatMessage = {
               id: msg.messageId || this.generateMessageId(),
@@ -906,8 +907,8 @@ export struct Detection {
     this.showChatWindow = true;
     
     // 添加系统消息：检测结果（包含图片URL）
-    // 🔥 使用后端代理URL访问MinIO图片
-    const displayImageUrl = this.convertToProxyImageUrl(this.detectionResult.imageUrl);
+    // 🔥 使用公共工具转换图片URL
+    const displayImageUrl = ImageUrlHelper.convertToAccessibleUrl(this.detectionResult.imageUrl, '[Detection-Init]');
     
     const systemMessage: ChatMessage = {
       id: this.generateMessageId(),
@@ -1011,6 +1012,12 @@ export struct Detection {
         this.currentSession.sessionId, // 会话ID，维护记忆
         // 进度回调
         (progressMessage: string) => {
+          // 🔥 关键修复：检查是否已被用户停止
+          if (!this.isAiTyping) {
+            console.warn('[AI流式进度] AI已停止，忽略进度消息');
+            return;
+          }
+          
           console.info('[AI流式进度]', progressMessage);
           
           const messageIndex = this.chatMessages.length - 1;
@@ -1027,6 +1034,12 @@ export struct Detection {
         },
         // 结果回调（流式追加更新）
         (deltaContent: string) => {
+          // 🔥 关键修复：检查是否已被用户停止
+          if (!this.isAiTyping) {
+            console.warn('[流式追加] AI已停止，忽略后续数据');
+            return;
+          }
+          
           const messageIndex = this.chatMessages.length - 1;
           
           if (messageIndex >= 0) {
@@ -1104,36 +1117,6 @@ export struct Detection {
     });
     
     return result.trim();
-  }
-
-  /**
-   * 🔥 将MinIO图片URL转换为后端代理URL
-   * 解决HarmonyOS模拟器无法直接访问MinIO签名URL的问题
-   * 
-   * MinIO URL格式: http://localhost:9000/rice-disease-images/xxx.jpg?签名参数
-   * 代理URL格式: http://10.0.2.2:8084/api/detection/image-proxy/xxx.jpg
-   */
-  private convertToProxyImageUrl(minioUrl: string | undefined): string | undefined {
-    if (!minioUrl) return undefined;
-    
-    try {
-      // 提取对象名（bucket后面的部分，去除签名参数）
-      // 例如: http://localhost:9000/rice-disease-images/xxx.jpg?X-Amz-Algorithm=...
-      // 提取: xxx.jpg
-      const match = minioUrl.match(/rice-disease-images\/([^?]+)/);
-      if (match && match[1]) {
-        const objectName = match[1];
-        // 使用后端代理接口
-        const proxyUrl = `http://10.0.2.2:8084/api/detection/image-proxy/${objectName}`;
-        console.info('[Detection] 🔄 URL转换 - 原始:', minioUrl);
-        console.info('[Detection] 🔄 URL转换 - 代理:', proxyUrl);
-        return proxyUrl;
-      }
-    } catch (e) {
-      console.error('[Detection] ❌ URL转换失败:', e);
-    }
-    
-    return minioUrl; // 转换失败，返回原URL
   }
 
 
@@ -1350,23 +1333,17 @@ export struct Detection {
       // 🔥 立即更新UI状态，不等待后端响应
       this.isAiTyping = false;
       
-      // 移除加载消息
+      // 🔥 只移除加载消息
+      // 保留：检测结果系统消息、用户消息、AI已回复的消息
+      // 移除：加载消息（"思考中..."）
       this.chatMessages = this.chatMessages.filter(msg => !msg.isLoading);
       
       // 调用ApiService取消流式请求
       this.apiService.cancelStreamingRequest();
       
-      // 🔥 立即添加"已打断"提示消息
-      const stopMessage: ChatMessage = {
-        id: this.generateMessageId(),
-        type: MessageType.SYSTEM,
-        content: '⏹️ 已打断',
-        timestamp: Date.now()
-      };
-      this.chatMessages.push(stopMessage);
-      
+      // 只显示Toast提示，不添加消息框
       this.showToastMessage('已打断', ToastType.INFO);
-      console.info('[Detection] AI响应已打断，后续数据将被忽略');
+      console.info('[Detection] AI响应已打断，保留检测结果和已回复内容');
     } catch (error) {
       console.error('[Detection] 停止AI响应失败:', JSON.stringify(error));
       this.showToastMessage('停止失败', ToastType.ERROR);
@@ -1855,42 +1832,68 @@ export struct Detection {
         }
         .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: '75%' })
-      } else {
-        // 用户消息 & 系统消息：原有布局
-        Column() {
-          // 消息内容
-          if (message.type === MessageType.SYSTEM) {
-            // 系统消息：图片 + 检测结果
+      } else if (message.type === MessageType.SYSTEM && message.imageUrl) {
+        // 🔥 系统消息有图片：分享按钮在消息框外部右侧
+        Row() {
+          // 白色消息框（包含图片和检测结果）
+          Column() {
+            // 图片
             if (message.imageUrl) {
-              // 图片和分享按钮容器（按钮在图片外右下角）
-              Column() {
-                // 图片
-                Image(message.imageUrl)
-                  .width('100%')
-                  .aspectRatio(1.6)
-                  .objectFit(ImageFit.Cover)
-                  .borderRadius(8)
-                  .onClick(() => this.previewImage(message.imageUrl!))
-                
-                // 分享按钮（在图片外部右下角）
-                Row() {
-                  Blank()
-                  Image(this.sharedImageUrls.has(message.imageUrl) ? 
-                    $r('app.media.Shared') : $r('app.media.Unshared'))
-                    .width(36)
-                    .height(36)
-                    .onClick(() => {
-                      this.shareToCommunity(message.imageUrl!, message.content);
-                    })
-                }
+              Image(message.imageUrl)
                 .width('100%')
-                .margin({ top: 4 })
-              }
-              .width('100%')
-              .margin({ bottom: 8 })
+                .aspectRatio(1.6)
+                .objectFit(ImageFit.Cover)
+                .borderRadius(8)
+                .margin({ bottom: 8 })
+                .onClick(() => this.previewImage(message.imageUrl!))
             }
             
             // 检测结果文本
+            this.SystemMessageContent(message.content)
+            
+            // 底部时间
+            Text(new Date(message.timestamp).toLocaleTimeString('zh-CN', {
+              hour: '2-digit',
+              minute: '2-digit'
+            }))
+              .fontSize(10)
+              .fontColor('#999999')
+              .width('100%')
+              .textAlign(TextAlign.Start)
+              .margin({ top: 6 })
+          }
+          .width('100%')
+          .padding(12)
+          .borderRadius(12)
+          .backgroundColor('rgba(255,255,255,0.95)')
+          .shadow({
+            radius: 8,
+            color: 'rgba(0,0,0,0.1)',
+            offsetX: 0,
+            offsetY: 2
+          })
+          .layoutWeight(1)
+          
+          // 🔥 分享按钮（在消息框外部右侧）
+          Image(this.sharedImageUrls.has(message.imageUrl) ? 
+            $r('app.media.Shared') : $r('app.media.Unshared'))
+            .width(28)
+            .height(28)
+            .margin({ left: 8 })
+            .onClick(() => {
+              this.shareToCommunity(message.imageUrl!, message.content);
+            })
+        }
+        .width('85%')
+        .alignItems(VerticalAlign.Top)
+        
+        Blank()
+      } else {
+        // 用户消息 & 其他系统消息：原有布局
+        Column() {
+          // 消息内容
+          if (message.type === MessageType.SYSTEM) {
+            // 系统消息（无图片）
             this.SystemMessageContent(message.content)
           } else {
             // 用户消息：纯文本
@@ -1929,10 +1932,11 @@ export struct Detection {
         .constraintSize({
           maxWidth: message.type === MessageType.SYSTEM ? '85%' : '70%'
         })
-      }
-      
-      if (message.type === MessageType.AI || message.type === MessageType.SYSTEM) {
-        Blank()
+        
+        // 用户消息在右边，系统消息在左边添加Blank
+        if (message.type === MessageType.SYSTEM) {
+          Blank()
+        }
       }
     }
     .width('100%')

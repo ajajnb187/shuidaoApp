@@ -6,6 +6,7 @@ import { ApiService } from '../../services/ApiService';
 import { Post, Comment, PostType } from '../../models/CommunityModel';
 import { DateUtils } from '../../utils/CommonUtils';
 import { UserManager } from '../../models/UserModel';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 // 关键修复：定义接口替代对象字面量类型（放在文件顶部，组件外）
 interface PostTypeConfig {
@@ -144,27 +145,7 @@ struct MyPosts {
       color: Colors.TEXT_SECONDARY
     } as PostTypeConfig);
   }
-  // 🔥 新增：头像URL转换方法（和社区页面保持一致）
-  private convertAvatarToProxyUrl(minioUrl: string | undefined): string | undefined {
-    if (!minioUrl) return undefined;
 
-    try {
-      // 匹配 MinIO URL 中的对象名（user-avatars bucket）
-      const match = minioUrl.match(/user-avatars\/([^?]+)/);
-      if (match && match[1]) {
-        const objectName = match[1];
-        // 使用后端代理接口
-        const proxyUrl = `http://10.0.2.2:8084/api/user/avatar-proxy/${objectName}`;
-        console.info('[MyPosts] 头像URL转换 - 原始:', minioUrl);
-        console.info('[MyPosts] 头像URL转换 - 代理:', proxyUrl);
-        return proxyUrl;
-      }
-    } catch (e) {
-      console.error('[MyPosts] 头像URL转换失败:', e);
-    }
-
-    return minioUrl; // 转换失败，返回原URL
-  }
   // 打开帖子详情
   private async openPostDetail(post: Post) {
     this.selectedPost = post;
@@ -324,6 +305,17 @@ struct MyPosts {
           .backgroundColor(this.getPostTypeConfig(post.type).color + '20')
           .borderRadius(4)
 
+        // 🔒 私密标识
+        if (post.isPrivate) {
+          Text('🔒 仅自己可见')
+            .fontSize(10)
+            .fontColor('#FF9800')
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor('#FFF3E0')
+            .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+            .borderRadius(8)
+        }
+
         Text(DateUtils.formatDate(post.createTime))
           .fontSize(FontSizes.SMALL)
           .fontColor(Colors.TEXT_DISABLED)
@@ -362,7 +354,7 @@ struct MyPosts {
       if (post.images && post.images.length > 0) {
         Row({ space: 8 }) {
           ForEach(post.images.slice(0, 3), (imageUrl: string, index: number) => {
-            Image(this.apiService.convertToProxyImageUrl(imageUrl) || imageUrl)
+            Image(ImageUrlHelper.convertToAccessibleUrl(imageUrl, '[MyPosts-Image]') || imageUrl)
               .width(80)
               .height(80)
               .borderRadius(8)
@@ -525,7 +517,7 @@ struct MyPosts {
         // 作者信息和类型标签
         Row({ space: 12 }) {
           // 🔥 新增+修复：作者头像，使用转换方法
-          Image(this.convertAvatarToProxyUrl(this.selectedPost.authorAvatar) || $r('app.media.startIcon'))
+          Image(ImageUrlHelper.convertToAccessibleUrl(this.selectedPost.authorAvatar, '[MyPosts-Avatar]') || $r('app.media.startIcon'))
             .width(40)
             .height(40)
             .borderRadius(20)
@@ -559,10 +551,25 @@ struct MyPosts {
           .fontColor(Colors.TEXT_PRIMARY)
           .width('100%')
           .textAlign(TextAlign.Start)
+        
+        // 🔒 私密标识（详情页）
+        if (this.selectedPost.isPrivate) {
+          Row({ space: 6 }) {
+            Text('🔒')
+              .fontSize(14)
+            Text('仅自己可见')
+              .fontSize(FontSizes.SMALL)
+              .fontColor('#FF9800')
+              .fontWeight(FontWeight.Medium)
+          }
+          .backgroundColor('#FFF3E0')
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(12)
+        }
 
         // 图片
         if (this.selectedPost.images && this.selectedPost.images.length > 0) {
-          Image(this.apiService.convertToProxyImageUrl(this.selectedPost.images[0]))
+          Image(ImageUrlHelper.convertToAccessibleUrl(this.selectedPost.images[0], '[MyPosts-Detail]'))
             .width('100%')
             .aspectRatio(1.2)
             .objectFit(ImageFit.Cover)
@@ -639,7 +646,7 @@ struct MyPosts {
   CommentItem(comment: Comment) {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        Image(this.convertAvatarToProxyUrl(comment.authorAvatar) || $r('app.media.startIcon'))
+        Image(ImageUrlHelper.convertToAccessibleUrl(comment.authorAvatar, '[MyPosts-Comment]') || $r('app.media.startIcon'))
           .width(32)
           .height(32)
           .borderRadius(16)

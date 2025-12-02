@@ -6,6 +6,7 @@ import { CustomButton, ButtonType, ButtonSize } from '../../components/common/Cu
 import { ApiService, TreatmentFavoriteInfo, RecommendedPesticideInfo } from '../../services/ApiService';
 import { Post, Comment } from '../../models/CommunityModel';
 import { DateUtils } from '../../utils/CommonUtils';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 @Entry
 @Component
@@ -786,7 +787,7 @@ struct MyFavorites {
       Column({ space: 12 }) {
         // 作者信息
         Row({ space: 12 }) {
-          Image(this.selectedPost.authorAvatar || $r('app.media.startIcon'))
+          Image(ImageUrlHelper.convertToAccessibleUrl(this.selectedPost.authorAvatar, '[MyFavorites-Avatar]') || $r('app.media.startIcon'))
             .width(40)
             .height(40)
             .borderRadius(20)
@@ -818,7 +819,7 @@ struct MyFavorites {
         if (this.selectedPost.images && this.selectedPost.images.length > 0) {
           Column({ space: 8 }) {
             // 图片容器
-            Image(this.apiService.convertToProxyImageUrl(this.selectedPost.images[0]))
+            Image(ImageUrlHelper.convertToAccessibleUrl(this.selectedPost.images[0], '[MyFavorites-Image]'))
               .width('100%')
               .aspectRatio(1.2)
               .objectFit(ImageFit.Cover)
@@ -910,7 +911,7 @@ struct MyFavorites {
   CommentItem(comment: Comment) {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        Image(comment.authorAvatar || $r('app.media.startIcon'))
+        Image(ImageUrlHelper.convertToAccessibleUrl(comment.authorAvatar, '[MyFavorites-Comment]') || $r('app.media.startIcon'))
           .width(32)
           .height(32)
           .borderRadius(16)

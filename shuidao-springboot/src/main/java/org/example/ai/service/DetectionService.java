@@ -39,12 +39,17 @@ public interface DetectionService {
     DetectionRecordDTO createDetectionRecord(Long userId, DetectionRecordDTO recordDTO);
 
     /**
-     * 删除检测记录
+     * 删除检测记录（用户端软删除）
      */
     void deleteDetectionRecord(Long userId, Long recordId);
 
     /**
-     * 清空用户检测历史
+     * 批量删除检测记录（用户端软删除）
+     */
+    void batchDeleteDetectionRecords(Long userId, List<Long> recordIds);
+
+    /**
+     * 清空用户检测历史（用户端软删除）
      */
     void clearUserDetectionHistory(Long userId);
 
@@ -52,8 +57,9 @@ public interface DetectionService {
 
     /**
      * 获取所有检测记录（分页，管理员）
+     * @param showDeleted 是否显示已删除的记录
      */
-    Page<DetectionRecordDTO> getAllDetectionRecords(int page, int size, String diseaseName, String startDate, String endDate);
+    Page<DetectionRecordDTO> getAllDetectionRecords(int page, int size, String diseaseName, String startDate, String endDate, Boolean showDeleted);
 
     /**
      * 获取全局检测统计（管理员）
@@ -77,6 +83,16 @@ public interface DetectionService {
      * @param outputStream 输出流
      */
     void exportDataset(String diseaseName, List<Long> recordIds, java.io.OutputStream outputStream) throws Exception;
+
+    /**
+     * 批量物理删除检测记录（管理员硬删除）
+     */
+    void adminBatchDeleteRecords(List<Long> recordIds);
+
+    /**
+     * 恢复已删除的检测记录（管理员）
+     */
+    void restoreDeletedRecords(List<Long> recordIds);
 }
 
 

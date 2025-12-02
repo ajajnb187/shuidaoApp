@@ -6,11 +6,14 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.ai.dto.*;
 import org.example.ai.entity.*;
 import org.example.ai.mapper.*;
+import org.example.ai.service.AIContentModerationService;
+import org.example.ai.service.AsyncCommunityService;
 import org.example.ai.service.CommunityService;
 import org.example.ai.service.GeocodingService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +49,12 @@ public class CommunityServiceImpl implements CommunityService {
     
     @Autowired
     private GeocodingService geocodingService;
+    
+    @Autowired
+    private AIContentModerationService aiModerationService;
+    
+    @Autowired
+    private AsyncCommunityService asyncCommunityService;
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -72,25 +81,32 @@ public class CommunityServiceImpl implements CommunityService {
 
     @Override
     @Transactional
-    public CommunityPostInfo createPost(Long userId, CommunityPostCreateRequest request) {
+    public CommunityPostInfo createPost(Long userId, CommunityPostCreateRequest request, HttpServletRequest httpRequest) {
         // 初始化用户统计
         statsMapper.initUserStats(userId);
         
-        // 处理定位信息（前端GPS优先，后端IP备选）
-        String finalLocation = determineLocation(request.getLocation());
+        log.info("📝 开始创建帖子 - 用户ID: {}, 标题: {}", userId, request.getTitle());
+        
+        // 🚀 优化：先插入帖子基本信息，立即返回成功，AI审核和定位异步处理
+        // 初始状态：is_private=0（公开），后续AI审核后可能更新为1（私密）
+        
+        // 使用前端传来的定位（如果有），后端定位异步处理
+        String initialLocation = (request.getLocation() != null && !request.getLocation().trim().isEmpty()) 
+            ? request.getLocation() : null;
         
         CommunityPost post = new CommunityPost()
                 .setUserId(userId)
                 .setType(request.getType())
                 .setTitle(request.getTitle())
                 .setContent(request.getContent())
-                .setLocation(finalLocation)
+                .setLocation(initialLocation)  // 先使用前端定位
                 .setLikesCount(0)
                 .setCommentsCount(0)
                 .setViewsCount(0)
                 .setStatus(1)
                 .setIsFeatured(0)
-                .setCreateTime(java.time.LocalDateTime.now());  // 🔥 设置创建时间
+                .setIsPrivate(0)  // 初始为公开，AI审核后可能更新为私密
+                .setCreateTime(java.time.LocalDateTime.now());
 
         // 处理图片列表
         if (request.getImages() != null && !request.getImages().isEmpty()) {
@@ -117,13 +133,36 @@ public class CommunityServiceImpl implements CommunityService {
         // 更新用户统计
         statsMapper.updatePostsCount(userId, 1);
         
+        log.info("✅ 帖子创建成功（基本信息）- 帖子ID: {}", post.getId());
+        
+        // 🚀 异步处理AI审核和定位（不阻塞返回）
+        log.info("🔄 触发异步处理：AI审核 + 定位优化...");
+        
+        // 🔥 关键：在同步方法中提取IP地址，避免异步访问已回收的Request对象
+        String clientIp = null;
+        try {
+            clientIp = org.example.ai.utils.IpUtils.getRealIp(httpRequest);
+            log.info("📍 提取客户端IP: {}", clientIp);
+        } catch (Exception e) {
+            log.warn("⚠️ 提取IP失败: {}", e.getMessage());
+        }
+        
+        asyncCommunityService.processPostModeration(
+            post.getId(), 
+            request.getTitle(), 
+            request.getContent(), 
+            request.getLocation(), 
+            clientIp  // 传递IP字符串而不是Request对象
+        );
+        
+        // 立即返回帖子信息，不等待异步处理完成
         return getPostById(post.getId(), userId);
     }
     
     /**
      * 确定最终位置信息（前端GPS优先，后端IP备选）
      */
-    private String determineLocation(String frontendLocation) {
+    private String determineLocation(String frontendLocation, HttpServletRequest request) {
         log.info("📍 [定位] 开始处理定位信息...");
         
         // 1. 优先使用前端传来的定位
@@ -136,7 +175,7 @@ public class CommunityServiceImpl implements CommunityService {
         log.info("⚠️ [定位] 前端未提供定位，尝试后端IP定位...");
         
         try {
-            String ipLocation = geocodingService.getLocationByIP();
+            String ipLocation = geocodingService.getLocationByIP(request);
             if (ipLocation != null && !"未知位置".equals(ipLocation)) {
                 log.info("✅ [定位] 后端IP定位成功: {}", ipLocation);
                 return ipLocation;
@@ -153,8 +192,8 @@ public class CommunityServiceImpl implements CommunityService {
     }
 
     @Override
-    public String determineUserLocation(String gpsLocation) {
-        return determineLocation(gpsLocation);
+    public String determineUserLocation(String gpsLocation, HttpServletRequest request) {
+        return determineLocation(gpsLocation, request);
     }
 
     @Override
@@ -451,11 +490,12 @@ public class CommunityServiceImpl implements CommunityService {
         info.setIsLiked(post.getIsLiked());
         info.setIsBookmarked(post.getIsBookmarked());
         info.setIsFeatured(post.getIsFeatured() != null && post.getIsFeatured() == 1);
+        info.setIsPrivate(post.getIsPrivate() != null && post.getIsPrivate() == 1);  // 🔒 映射私密状态
         info.setVisible(post.getStatus() != null && post.getStatus() == 1);
         
         // 🔥 添加日志验证评论数统计
-        log.info("📊 帖子ID={}, 标题={}, 评论数={}, 点赞数={}, 浏览量={}", 
-            post.getId(), post.getTitle(), post.getCommentsCount(), post.getLikesCount(), post.getViewsCount());
+        log.info("📊 帖子ID={}, 标题={}, 评论数={}, 点赞数={}, 浏览量={}, 私密={}", 
+            post.getId(), post.getTitle(), post.getCommentsCount(), post.getLikesCount(), post.getViewsCount(), post.getIsPrivate());
         
         // 处理图片列表
         info.setImages(parseImagesFromJson(post.getImages()));

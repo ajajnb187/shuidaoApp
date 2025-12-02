@@ -1,5 +1,7 @@
 package org.example.ai.controller;
 
+import java.io.InputStream;
+
 import org.example.ai.dto.ApiResponse;
 import org.example.ai.dto.ChangePasswordRequest;
 import org.example.ai.dto.HuaweiAccountLoginRequest;
@@ -22,8 +24,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.io.InputStream;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -187,11 +187,11 @@ public class UserController {
             // 上传到MinIO
             String objectName = minioService.uploadAvatarBytes(imageBytes, filename != null ? filename : "avatar.jpg");
             
-            // 生成访问URL（7天有效期，MinIO最大限制）
-            String avatarUrl = minioService.getAvatarUrl(objectName, 7 * 24 * 60 * 60);
+            // 🔥 返回代理URL（支持模拟器和真机动态切换）
+            String proxyUrl = "/api/user/avatar-proxy/" + objectName;
             
-            log.info("✅ 头像上传成功: {}", avatarUrl);
-            return ApiResponse.success("头像上传成功", avatarUrl);
+            log.info("✅ 头像上传成功 - 对象名: {}, 代理URL: {}", objectName, proxyUrl);
+            return ApiResponse.success("头像上传成功", proxyUrl);
         } catch (Exception e) {
             log.error("❌ 头像上传失败", e);
             return ApiResponse.error("头像上传失败：" + e.getMessage());
@@ -217,11 +217,11 @@ public class UserController {
             // 上传到MinIO
             String objectName = minioService.uploadAvatarBytes(file.getBytes(), file.getOriginalFilename());
             
-            // 生成访问URL（7天有效期，MinIO最大限制）
-            String avatarUrl = minioService.getAvatarUrl(objectName, 7 * 24 * 60 * 60);
+            // 🔥 返回代理URL（支持模拟器和真机动态切换）
+            String proxyUrl = "/api/user/avatar-proxy/" + objectName;
             
-            log.info("✅ 头像上传成功: {}", avatarUrl);
-            return ApiResponse.success("头像上传成功", avatarUrl);
+            log.info("✅ 头像上传成功 - 对象名: {}, 代理URL: {}", objectName, proxyUrl);
+            return ApiResponse.success("头像上传成功", proxyUrl);
         } catch (Exception e) {
             log.error("❌ 头像上传失败", e);
             return ApiResponse.error("头像上传失败：" + e.getMessage());

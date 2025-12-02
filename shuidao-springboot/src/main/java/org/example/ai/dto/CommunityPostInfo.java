@@ -96,6 +96,11 @@ public class CommunityPostInfo {
     private Boolean isFeatured;
 
     /**
+     * 是否私密（仅自己可见）：AI检测到敏感内容时自动设置
+     */
+    private Boolean isPrivate;
+
+    /**
      * 是否可见（管理员功能）
      */
     private Boolean visible;

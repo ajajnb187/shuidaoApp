@@ -6,6 +6,7 @@ import { CustomButton, ButtonType, ButtonSize } from '../../components/common/Cu
 import { DateUtils, NumberUtils } from '../../utils/CommonUtils';
 import { ApiService } from '../../services/ApiService';
 import { ApiConfig } from '../../config/ApiConfig';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 // 后端返回的检测记录数据结构
 interface DetectionRecordData {
@@ -80,14 +81,14 @@ export struct Home {
         this.recentDetections = records.map((record: DetectionRecordData): RecentDetection => {
           console.info(`[Home] 处理记录 ID=${record.id}, 病害=${record.diseaseName}, 时间=${record.detectTime}, 图片=${record.imageUrl}`);
           
-          // 🔥 转换MinIO URL为代理URL
-          const proxyImageUrl = this.convertToProxyImageUrl(record.imageUrl);
+          // 🔥 使用公共工具转换图片URL
+          const accessibleImageUrl = ImageUrlHelper.convertToAccessibleUrl(record.imageUrl, '[Home]');
           
           return {
             id: record.id || 0,
             diseaseName: record.diseaseName || '未知病害',
             detectTime: this.formatDateTime(record.detectTime),
-            imageUrl: proxyImageUrl || ''
+            imageUrl: accessibleImageUrl || ''
           };
         });
         
@@ -103,36 +104,6 @@ export struct Home {
     } finally {
       this.isLoadingDetections = false;
     }
-  }
-
-  /**
-   * 🔥 将MinIO图片URL转换为后端代理URL
-   * 解决HarmonyOS模拟器无法直接访问MinIO签名URL的问题
-   * 
-   * MinIO URL格式: http://localhost:9000/rice-disease-images/xxx.jpg?签名参数
-   * 代理URL格式: http://10.0.2.2:8084/api/detection/image-proxy/xxx.jpg
-   */
-  private convertToProxyImageUrl(minioUrl: string | undefined): string | undefined {
-    if (!minioUrl) return undefined;
-    
-    try {
-      // 提取对象名（bucket后面的部分，去除签名参数）
-      // 例如: http://localhost:9000/rice-disease-images/xxx.jpg?X-Amz-Algorithm=...
-      // 提取: xxx.jpg
-      const match = minioUrl.match(/rice-disease-images\/([^?]+)/);
-      if (match && match[1]) {
-        const objectName = match[1];
-        // 使用后端代理接口
-        const proxyUrl = `http://10.0.2.2:8084/api/detection/image-proxy/${objectName}`;
-        console.info('[Home] 🔄 URL转换 - 原始:', minioUrl);
-        console.info('[Home] 🔄 URL转换 - 代理:', proxyUrl);
-        return proxyUrl;
-      }
-    } catch (e) {
-      console.error('[Home] ❌ URL转换失败:', e);
-    }
-    
-    return minioUrl; // 转换失败，返回原URL
   }
 
   // 格式化时间

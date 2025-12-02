@@ -1,12 +1,16 @@
 package org.example.ai.controller;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.example.ai.dto.ApiResponse;
 import org.example.ai.dto.DetectionRecordDTO;
 import org.example.ai.service.DetectionService;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -42,16 +46,17 @@ public class AdminDetectionController {
             @Parameter(description = "每页数量", example = "20") @RequestParam(defaultValue = "20") int size,
             @Parameter(description = "病虫害名称") @RequestParam(required = false) String diseaseName,
             @Parameter(description = "开始日期", example = "2024-01-01") @RequestParam(required = false) String startDate,
-            @Parameter(description = "结束日期", example = "2024-12-31") @RequestParam(required = false) String endDate) {
+            @Parameter(description = "结束日期", example = "2024-12-31") @RequestParam(required = false) String endDate,
+            @Parameter(description = "是否显示已删除记录") @RequestParam(required = false) Boolean showDeleted) {
         try {
             // 检查管理员权限
             checkAdminPermission();
             
-            log.info("✅ 管理员获取所有检测记录 - 页码: {}, 大小: {}, 病虫害: {}, 时间范围: {} - {}", 
-                    page, size, diseaseName, startDate, endDate);
+            log.info("✅ 管理员获取所有检测记录 - 页码: {}, 大小: {}, 病虫害: {}, 时间范围: {} - {}, 显示已删除: {}", 
+                    page, size, diseaseName, startDate, endDate, showDeleted);
             
             // 调用Service获取检测记录
-            Page<DetectionRecordDTO> recordPage = detectionService.getAllDetectionRecords(page, size, diseaseName, startDate, endDate);
+            Page<DetectionRecordDTO> recordPage = detectionService.getAllDetectionRecords(page, size, diseaseName, startDate, endDate, showDeleted);
             
             // 🔍 DEBUG: 打印分页对象的所有信息
             log.info("🔍 Controller收到的分页对象:");
@@ -119,6 +124,48 @@ public class AdminDetectionController {
         } catch (Exception e) {
             log.error("获取检测趋势失败", e);
             return ApiResponse.error("获取检测趋势失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 管理员批量物理删除检测记录
+     */
+    @Operation(summary = "批量删除记录", description = "管理员批量物理删除检测记录（不可恢复）")
+    @DeleteMapping("/records/batch")
+    public ApiResponse<String> batchDeleteRecords(@RequestBody List<Long> recordIds) {
+        try {
+            // 检查管理员权限
+            checkAdminPermission();
+            
+            log.info("🗑️ 管理员批量删除检测记录 - IDs: {}", recordIds);
+            
+            detectionService.adminBatchDeleteRecords(recordIds);
+            
+            return ApiResponse.success("批量删除成功");
+        } catch (Exception e) {
+            log.error("批量删除失败", e);
+            return ApiResponse.error("批量删除失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 管理员恢复已删除的记录
+     */
+    @Operation(summary = "恢复已删除记录", description = "管理员将用户软删除的记录恢复")
+    @PostMapping("/records/restore")
+    public ApiResponse<String> restoreRecords(@RequestBody List<Long> recordIds) {
+        try {
+            // 检查管理员权限
+            checkAdminPermission();
+            
+            log.info("♻️ 管理员恢复已删除记录 - IDs: {}", recordIds);
+            
+            detectionService.restoreDeletedRecords(recordIds);
+            
+            return ApiResponse.success("恢复成功");
+        } catch (Exception e) {
+            log.error("恢复失败", e);
+            return ApiResponse.error("恢复失败: " + e.getMessage());
         }
     }
 

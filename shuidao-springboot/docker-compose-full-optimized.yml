@@ -1,0 +1,199 @@
+# 2GB服务器全功能配置（极限优化版）
+# 基于技术文档优化：所有服务总内存约1.4GB + 4GB Swap缓冲
+services:
+  # Redis缓存（极限优化：80MB）
+  redis:
+    image: redis:7-alpine
+    container_name: shuidao-redis
+    command: >
+      redis-server
+      --maxmemory 60mb
+      --maxmemory-policy allkeys-lru
+      --save ""
+      --appendonly no
+      --tcp-backlog 128
+      --databases 4
+      --maxclients 100
+    ports:
+      - "6379:6379"
+    networks:
+      - shuidao-network
+    mem_limit: 80m
+    memswap_limit: 200m
+    cpus: 0.2
+    restart: unless-stopped
+
+  # PostgreSQL+pgvector（极限优化：180MB）
+  postgres:
+    image: ankane/pgvector:latest
+    container_name: shuidao-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_DB: pg
+      # PostgreSQL极限内存配置
+      POSTGRES_SHARED_BUFFERS: 32MB
+      POSTGRES_EFFECTIVE_CACHE_SIZE: 64MB
+      POSTGRES_WORK_MEM: 2MB
+      POSTGRES_MAINTENANCE_WORK_MEM: 16MB
+    command: >
+      postgres
+      -c shared_buffers=32MB
+      -c effective_cache_size=64MB
+      -c work_mem=2MB
+      -c maintenance_work_mem=16MB
+      -c max_connections=20
+      -c random_page_cost=1.1
+      -c effective_io_concurrency=200
+      -c wal_buffers=2MB
+      -c max_wal_size=512MB
+    ports:
+      - "15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - shuidao-network
+    mem_limit: 180m
+    memswap_limit: 400m
+    cpus: 0.3
+    restart: unless-stopped
+
+  # MinIO对象存储（极限优化：150MB）
+  minio:
+    image: minio/minio:latest
+    container_name: shuidao-minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001" --quiet
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    networks:
+      - shuidao-network
+    mem_limit: 150m
+    memswap_limit: 350m
+    cpus: 0.3
+    restart: unless-stopped
+
+  # MCP工具服务（极限优化：300MB）
+  tool-mcp:
+    build:
+      context: ./tool-mcp
+      dockerfile: Dockerfile
+    container_name: shuidao-mcp
+    ports:
+      - "8085:8085"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://host.docker.internal:3306/aidemo1?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: Ajajnb187!
+      # 极限JVM配置
+      JAVA_OPTS: >-
+        -XX:+UseContainerSupport
+        -XX:MaxRAMPercentage=55.0
+        -XX:InitialRAMPercentage=30.0
+        -Xss256k
+        -XX:MaxMetaspaceSize=80m
+        -XX:MaxDirectMemorySize=30m
+        -XX:+UseSerialGC
+        -XX:MinHeapFreeRatio=20
+        -XX:MaxHeapFreeRatio=40
+        -XX:+ExitOnOutOfMemoryError
+        -Djava.awt.headless=true
+        -Duser.timezone=Asia/Shanghai
+    mem_limit: 300m
+    memswap_limit: 600m
+    cpus: 0.4
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - shuidao-network
+    restart: unless-stopped
+    volumes:
+      - ./logs/mcp:/app/logs
+
+  # 主应用（极限优化：700MB，包含Python服务）
+  shuidao-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: shuidao-app
+    ports:
+      - "8084:8084"
+      - "8888:8888"
+    environment:
+      # 数据库配置
+      SPRING_DATASOURCE_MYSQL_URL: jdbc:mysql://host.docker.internal:3306/aidemo1?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&useLocalSessionState=true&cachePrepStmts=true
+      SPRING_DATASOURCE_MYSQL_USERNAME: root
+      SPRING_DATASOURCE_MYSQL_PASSWORD: Ajajnb187!
+      
+      SPRING_DATASOURCE_POSTGRES_URL: jdbc:postgresql://postgres:5432/pg
+      SPRING_DATASOURCE_POSTGRES_USERNAME: postgres
+      SPRING_DATASOURCE_POSTGRES_PASSWORD: 123456
+      
+      # 其他服务
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_MINIO_ENDPOINT: http://minio:9000
+      SPRING_MINIO_EXTERNAL_ENDPOINT: http://119.91.136.214:9000
+      SPRING_MINIO_ACCESS_KEY: minioadmin
+      SPRING_MINIO_SECRET_KEY: minioadmin
+      SPRING_AI_MCP_CLIENT_SSE_CONNECTIONS_SERVER1_URL: http://tool-mcp:8085
+      
+      # Tomcat极限配置
+      SERVER_TOMCAT_THREADS_MAX: 30
+      SERVER_TOMCAT_ACCEPT_COUNT: 15
+      SERVER_TOMCAT_MAX_CONNECTIONS: 50
+      SERVER_TOMCAT_MIN_SPARE_THREADS: 3
+      SERVER_COMPRESSION_ENABLED: true
+      
+      # 连接池优化
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 5
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: 2
+      
+      # 极限JVM配置（700MB容器，约350-400MB堆内存）
+      JAVA_OPTS: >-
+        -XX:+UseContainerSupport
+        -XX:MaxRAMPercentage=50.0
+        -XX:InitialRAMPercentage=30.0
+        -Xss256k
+        -XX:MaxMetaspaceSize=120m
+        -XX:MaxDirectMemorySize=80m
+        -XX:ReservedCodeCacheSize=32m
+        -XX:+UseSerialGC
+        -XX:MinHeapFreeRatio=20
+        -XX:MaxHeapFreeRatio=40
+        -XX:GCTimeRatio=19
+        -XX:+ExitOnOutOfMemoryError
+        -XX:+HeapDumpOnOutOfMemoryError
+        -XX:HeapDumpPath=/app/logs/heap_dump.hprof
+        -Djava.awt.headless=true
+        -Dfile.encoding=UTF-8
+        -Duser.timezone=Asia/Shanghai
+        -Djava.security.egd=file:/dev/./urandom
+    mem_limit: 700m
+    memswap_limit: 1500m
+    cpus: 1.0
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - redis
+      - postgres
+      - minio
+      - tool-mcp
+    networks:
+      - shuidao-network
+    restart: unless-stopped
+    volumes:
+      - ./logs:/app/logs
+
+networks:
+  shuidao-network:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  minio-data:

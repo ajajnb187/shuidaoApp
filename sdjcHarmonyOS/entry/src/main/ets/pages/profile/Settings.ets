@@ -8,13 +8,23 @@ import Want from '@ohos.app.ability.Want';
 import { BusinessError } from '@kit.BasicServicesKit';
 import pasteboard from '@ohos.pasteboard';
 import preferences from '@ohos.data.preferences';
+import { EnvironmentDetector, EnvironmentType } from '../../utils/EnvironmentDetector';
+import { ApiConfig } from '../../config/ApiConfig';
+
+// 环境选项接口
+interface EnvironmentOption {
+  name: string;
+  value: string;
+}
 
 // 简化常量：移除不兼容的权限类型绑定，避免编译错误
 const PREF_NAME = 'app_settings';
 const KEY_NOTIFICATION = 'notification_enabled';
 const KEY_SAVE_HISTORY = 'save_history_enabled';
+const KEY_DEVELOPER_MODE = 'developer_mode_enabled'; // 开发者模式
 // 直接用字符串，不绑定Permissions类型（避免类型不匹配错误）
 const NOTIFICATION_PERMISSION = 'ohos.permission.NOTIFICATION';
+const CLICK_COUNT_TO_ENABLE_DEV_MODE = 7; // 连续点击7次激活开发者模式
 
 @Entry
 @Component
@@ -26,12 +36,18 @@ struct Settings {
   @State currentVersion: string = '1.0.3';
   @State currentVersionCode: number = 1000001;
   @State isCheckingUpdate: boolean = false;
+  @State currentEnvironment: string = EnvironmentType.AUTO;
+  @State currentApiUrl: string = '';
+  @State developerModeEnabled: boolean = false; // 开发者模式状态
   private apiService = ApiService.getInstance();
   private prefInstance: preferences.Preferences | null = null;
+  private versionClickCount: number = 0; // 版本号点击计数器
+  private versionClickTimer: number = -1; // 点击计时器
 
   aboutToAppear() {
     this.initPreferences();
     this.loadCurrentVersion();
+    this.loadCurrentEnvironment();
   }
 
   // 初始化本地存储（明确类型，无any）
@@ -59,9 +75,13 @@ struct Settings {
       const saveHistoryVal = await this.prefInstance.get(KEY_SAVE_HISTORY, true);
       this.saveHistory = saveHistoryVal as boolean;
 
+      const developerModeVal = await this.prefInstance.get(KEY_DEVELOPER_MODE, false);
+      this.developerModeEnabled = developerModeVal as boolean;
+
       console.info('[Settings] 加载设置成功:', {
         notificationEnabled: this.notificationEnabled,
-        saveHistory: this.saveHistory
+        saveHistory: this.saveHistory,
+        developerMode: this.developerModeEnabled
       });
     } catch (error) {
       console.error('[Settings] 加载设置失败:', error);
@@ -76,6 +96,7 @@ struct Settings {
     try {
       await this.prefInstance.put(KEY_NOTIFICATION, this.notificationEnabled);
       await this.prefInstance.put(KEY_SAVE_HISTORY, this.saveHistory);
+      await this.prefInstance.put(KEY_DEVELOPER_MODE, this.developerModeEnabled);
       await this.prefInstance.flush();
 
       console.info('[Settings] 保存设置成功');
@@ -96,6 +117,119 @@ struct Settings {
       console.info('[Settings] 当前版本:', this.currentVersion, '版本代码:', this.currentVersionCode);
     } catch (error) {
       console.error('[Settings] 获取版本信息失败:', error);
+    }
+  }
+
+  // 加载当前环境配置
+  private async loadCurrentEnvironment() {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.currentEnvironment = await EnvironmentDetector.getCurrentEnvironment(context);
+      this.currentApiUrl = EnvironmentDetector.getCurrentApiUrl();
+      console.info('[Settings] 当前环境:', this.currentEnvironment, 'API:', this.currentApiUrl);
+    } catch (error) {
+      console.error('[Settings] 加载环境配置失败:', error);
+    }
+  }
+
+  // 处理版本号点击（连续点击7次激活开发者模式）
+  private handleVersionClick() {
+    this.versionClickCount++;
+    
+    // 清除之前的计时器
+    if (this.versionClickTimer !== -1) {
+      clearTimeout(this.versionClickTimer);
+    }
+    
+    // 3秒内没有继续点击，重置计数器
+    this.versionClickTimer = setTimeout(() => {
+      this.versionClickCount = 0;
+    }, 3000);
+    
+    console.info('[Settings] 版本号点击次数:', this.versionClickCount);
+    
+    // 达到7次，激活开发者模式
+    if (this.versionClickCount >= CLICK_COUNT_TO_ENABLE_DEV_MODE) {
+      if (!this.developerModeEnabled) {
+        this.developerModeEnabled = true;
+        this.saveSettings();
+        this.showToast('👨‍💻 开发者模式已启用');
+        console.info('[Settings] ✅ 开发者模式已启用');
+      } else {
+        this.showToast('开发者模式已经启用');
+      }
+      this.versionClickCount = 0;
+      clearTimeout(this.versionClickTimer);
+      this.versionClickTimer = -1;
+    } else {
+      // 显示提示：还差几次
+      const remaining = CLICK_COUNT_TO_ENABLE_DEV_MODE - this.versionClickCount;
+      if (remaining <= 3) {
+        this.showToast(`再点击${remaining}次启用开发者模式`);
+      }
+    }
+  }
+  
+  // 关闭开发者模式
+  private disableDeveloperMode() {
+    promptAction.showDialog({
+      title: '关闭开发者模式',
+      message: '确定要关闭开发者模式吗？',
+      buttons: [
+        { text: '取消', color: Colors.TEXT_SECONDARY },
+        { text: '确定', color: Colors.ERROR }
+      ]
+    }).then((result) => {
+      if (result.index === 1) {
+        this.developerModeEnabled = false;
+        this.saveSettings();
+        this.showToast('开发者模式已关闭');
+        console.info('[Settings] 开发者模式已关闭');
+      }
+    }).catch((error: Error) => {
+      console.error('[Settings] 关闭开发者模式错误:', error.message);
+    });
+  }
+
+  // 切换环境
+  private async switchEnvironment() {
+    const environmentOptions: EnvironmentOption[] = [
+      { name: '🔄 自动检测', value: EnvironmentType.AUTO },
+      { name: '📱 模拟器 (10.0.2.2)', value: EnvironmentType.SIMULATOR },
+      { name: '💻 本地 (localhost)', value: EnvironmentType.LOCALHOST },
+      { name: '🌐 开发服务器', value: EnvironmentType.DEVELOPMENT },
+      { name: '🚀 生产服务器', value: EnvironmentType.PRODUCTION }
+    ];
+
+    try {
+      const result = await promptAction.showActionMenu({
+        title: '选择环境',
+        buttons: [
+          { text: '🔄 自动检测', color: Colors.TEXT_PRIMARY },
+          { text: '📱 模拟器 (10.0.2.2)', color: Colors.TEXT_PRIMARY },
+          { text: '💻 本地 (localhost)', color: Colors.TEXT_PRIMARY },
+          { text: '🌐 开发服务器', color: Colors.TEXT_PRIMARY },
+          { text: '🚀 生产服务器', color: Colors.TEXT_PRIMARY }
+        ]
+      });
+
+      const selectedIndex = result.index;
+      const selectedEnv = environmentOptions[selectedIndex].value;
+      console.info('[Settings] 用户选择环境:', selectedEnv);
+
+      // 切换环境
+      const context = getContext(this) as common.UIAbilityContext;
+      await EnvironmentDetector.switchEnvironment(selectedEnv, context);
+      
+      // 更新显示
+      this.currentEnvironment = selectedEnv;
+      this.currentApiUrl = EnvironmentDetector.getCurrentApiUrl();
+      
+      this.showToast(`已切换到：${environmentOptions[selectedIndex].name}`);
+      console.info('[Settings] 环境切换成功，当前API:', this.currentApiUrl);
+    } catch (error) {
+      console.error('[Settings] 环境切换失败:', error);
+      this.showToast('环境切换失败');
     }
   }
 
@@ -385,6 +519,42 @@ struct Settings {
             )
           }
 
+          // 开发者选项（仅在开发者模式启用时显示）
+          if (this.developerModeEnabled) {
+            Column({ space: 0 }) {
+              Text('👨‍💻 开发者选项')
+                .fontSize(FontSizes.SMALL)
+                .fontColor(Colors.TEXT_DISABLED)
+                .padding({ left: Spacing.MEDIUM, bottom: 8 })
+
+              Column({ space: 1 }) {
+                this.SettingItemBuilder(
+                  '🌍',
+                  '环境切换',
+                  `当前: ${EnvironmentDetector.getEnvironmentName(this.currentEnvironment)}\n${this.currentApiUrl}`,
+                  () => {
+                    this.switchEnvironment();
+                  }
+                )
+                
+                Divider()
+                  .color(Colors.DIVIDER)
+                  .margin({ left: 52 })
+                
+                this.SettingItemBuilder(
+                  '❌',
+                  '关闭开发者模式',
+                  '隐藏开发者选项',
+                  () => {
+                    this.disableDeveloperMode();
+                  }
+                )
+              }
+              .borderRadius(12)
+              .clip(true)
+            }
+          }
+
           // 功能设置（仅保留"保存检测历史"）
           Column({ space: 0 }) {
             Text('功能设置')
@@ -495,6 +665,20 @@ struct Settings {
                 `当前版本: ${this.currentVersion}`,
                 () => {
                   this.checkForUpdate();
+                }
+              )
+              
+              Divider()
+                .color(Colors.DIVIDER)
+                .margin({ left: 52 })
+              
+              // 版本号（点击7次启用开发者模式）
+              this.SettingItemBuilder(
+                '🔖',
+                '应用版本',
+                `v${this.currentVersion} (${this.currentVersionCode})`,
+                () => {
+                  this.handleVersionClick();
                 }
               )
             }

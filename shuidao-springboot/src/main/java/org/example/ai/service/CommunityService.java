@@ -11,6 +11,8 @@ import org.example.ai.dto.CommunityPostUpdateRequest;
 import org.example.ai.dto.CommunityTopicInfo;
 import org.example.ai.dto.UserCommunityStatsInfo;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 /**
  * 社区服务接口
  */
@@ -29,7 +31,7 @@ public interface CommunityService {
     /**
      * 创建帖子
      */
-    CommunityPostInfo createPost(Long userId, CommunityPostCreateRequest request);
+    CommunityPostInfo createPost(Long userId, CommunityPostCreateRequest request, HttpServletRequest httpRequest);
 
     /**
      * 更新帖子
@@ -162,7 +164,7 @@ public interface CommunityService {
     /**
      * 确定用户位置信息
      */
-    String determineUserLocation(String gpsLocation);
+    String determineUserLocation(String gpsLocation, HttpServletRequest request);
 
 }
 

@@ -30,6 +30,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{userId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{userId}",
         "WHERE cp.status = 1",
+        "AND (cp.is_private = 0 OR cp.user_id = #{userId})",
         "<if test='type != null and type != \"\"'>",
         "AND cp.type = #{type}",
         "</if>",
@@ -73,7 +74,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN sys_user u ON cp.user_id = u.id",
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{userId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{userId}",
-        "WHERE cp.id = #{postId} AND cp.status = 1"
+        "WHERE cp.id = #{postId} AND cp.status = 1 AND (cp.is_private = 0 OR cp.user_id = #{userId})"
     })
     CommunityPost selectByIdWithUserInfo(@Param("postId") Long postId, @Param("userId") Long userId);
 
@@ -89,6 +90,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{currentUserId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{currentUserId}",
         "WHERE cp.user_id = #{authorId} AND cp.status = 1",
+        "AND (cp.is_private = 0 OR cp.user_id = #{currentUserId})",
         "ORDER BY cp.create_time DESC"
     })
     Page<CommunityPost> selectPageByAuthor(
@@ -107,6 +109,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN sys_user u ON cp.user_id = u.id",
         "INNER JOIN community_bookmarks cb ON cp.id = cb.post_id",
         "WHERE cb.user_id = #{userId} AND cp.status = 1",
+        "AND (cp.is_private = 0 OR cp.user_id = #{userId})",
         "ORDER BY cb.create_time DESC"
     })
     Page<CommunityPost> selectPageByBookmarks(Page<CommunityPost> page, @Param("userId") Long userId);
@@ -142,6 +145,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{userId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{userId}",
         "WHERE cp.status = 1",
+        "AND (cp.is_private = 0 OR cp.user_id = #{userId})",
         "AND JSON_CONTAINS(cp.tags, #{tag})",
         "ORDER BY cp.create_time DESC",
         "</script>"
@@ -169,7 +173,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "LEFT JOIN sys_user u ON cp.user_id = u.id",
         "LEFT JOIN community_likes cl ON cp.id = cl.post_id AND cl.user_id = #{userId}",
         "LEFT JOIN community_bookmarks cb ON cp.id = cb.post_id AND cb.user_id = #{userId}",
-        "WHERE cp.status = 1 AND cp.create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)",
+        "WHERE cp.status = 1 AND (cp.is_private = 0 OR cp.user_id = #{userId}) AND cp.create_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)",
         "ORDER BY (cp.likes_count * 2 + cp.views_count) DESC",
         "LIMIT #{limit}"
     })

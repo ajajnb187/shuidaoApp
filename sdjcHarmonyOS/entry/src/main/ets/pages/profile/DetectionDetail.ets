@@ -3,6 +3,7 @@ import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { Colors, FontSizes, Spacing } from '../../constants/AppConstants';
 import { ApiService, DetectionRecord } from '../../services/ApiService';
+import { ImageUrlHelper } from '../../utils/ImageUrlHelper';
 
 @Entry
 @Component
@@ -156,7 +157,7 @@ struct DetectionDetail {
             if (this.record.imageUrl) {
               Column({ space: 8 }) {
                 // 🔥 使用代理URL显示图片
-                Image(this.apiService.convertToProxyImageUrl(this.record.imageUrl))
+                Image(ImageUrlHelper.convertToAccessibleUrl(this.record.imageUrl, '[DetectionDetail-Image]'))
                   .width('100%')
                   .aspectRatio(1.2) // 16:10 比例
                   .objectFit(ImageFit.Cover)
@@ -164,7 +165,7 @@ struct DetectionDetail {
                   .backgroundColor('#F5F5F5')
                   .onClick(() => {
                     // 点击图片放大预览
-                    const proxyUrl = this.apiService.convertToProxyImageUrl(this.record?.imageUrl);
+                    const proxyUrl = ImageUrlHelper.convertToAccessibleUrl(this.record?.imageUrl, '[DetectionDetail-Preview]');
                     if (proxyUrl) {
                       this.previewImageUrl = proxyUrl;
                       this.showImagePreview = true;

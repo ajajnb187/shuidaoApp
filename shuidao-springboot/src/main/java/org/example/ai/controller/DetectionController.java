@@ -260,14 +260,14 @@ public class DetectionController {
             // 直接上传字节数组到MinIO
             String objectName = minioService.uploadDetectionImageBytes(imageBytes, fileName);
             
-            // 生成访问URL（7天有效）
-            String imageUrl = minioService.getDetectionImageUrl(objectName, 7 * 24 * 60 * 60);
+            // 🔥 返回代理URL（支持模拟器和真机动态切换）
+            String proxyUrl = "/api/detection/image-proxy/" + objectName;
             
-            log.info("✅ 图片上传成功 - 对象名: {}, URL: {}", objectName, imageUrl);
+            log.info("✅ 图片上传成功 - 对象名: {}, 代理URL: {}", objectName, proxyUrl);
 
             Map<String, String> result = new HashMap<>();
             result.put("objectName", objectName);
-            result.put("imageUrl", imageUrl);
+            result.put("imageUrl", proxyUrl);  // 返回相对路径，客户端自动补全
             result.put("originalName", fileName);
 
             return ApiResponse.success(result);
@@ -306,14 +306,14 @@ public class DetectionController {
             // 上传到MinIO检测图片专用bucket
             String objectName = minioService.uploadDetectionImage(file, file.getOriginalFilename());
             
-            // 生成访问URL（7天有效）
-            String imageUrl = minioService.getDetectionImageUrl(objectName, 7 * 24 * 60 * 60);
+            // 🔥 返回代理URL（支持模拟器和真机动态切换）
+            String proxyUrl = "/api/detection/image-proxy/" + objectName;
             
-            log.info("✅ 图片上传成功 - 对象名: {}, URL: {}", objectName, imageUrl);
+            log.info("✅ 图片上传成功 - 对象名: {}, 代理URL: {}", objectName, proxyUrl);
 
             Map<String, String> result = new HashMap<>();
             result.put("objectName", objectName);
-            result.put("imageUrl", imageUrl);
+            result.put("imageUrl", proxyUrl);  // 返回相对路径，客户端自动补全
             result.put("originalName", file.getOriginalFilename());
 
             return ApiResponse.success(result);
