@@ -107,12 +107,11 @@
         
         <el-table-column prop="imageUrl" label="图片" width="100" align="center">
           <template #default="{ row }">
-            <el-image
+            <img
               v-if="row.imageUrl"
               :src="row.imageUrl"
-              :preview-src-list="[row.imageUrl]"
-              fit="cover"
-              style="width: 60px; height: 60px; border-radius: 8px; cursor: pointer;"
+              @click="previewImage(row.imageUrl)"
+              style="width: 60px; height: 60px; border-radius: 8px; cursor: pointer; object-fit: cover;"
             />
           </template>
         </el-table-column>
@@ -134,6 +133,48 @@
         />
       </div>
     </div>
+
+    <!-- 图片预览对话框 -->
+    <el-dialog
+      v-model="imagePreviewVisible"
+      :show-close="false"
+      :close-on-click-modal="true"
+      width="90%"
+      center
+      class="image-preview-dialog"
+    >
+      <div class="preview-container" @wheel.prevent="handleWheel">
+        <div 
+          class="preview-image-wrapper"
+          :style="{
+            transform: `scale(${imageScale})`,
+            transition: 'transform 0.3s ease'
+          }"
+        >
+          <img :src="currentPreviewImage" class="preview-image" />
+        </div>
+        <el-button
+          class="close-btn"
+          circle
+          size="large"
+          @click="imagePreviewVisible = false"
+        >
+          <el-icon :size="24"><Close /></el-icon>
+        </el-button>
+        <div class="scale-controls">
+          <el-button circle @click="zoomOut">
+            <el-icon><ZoomOut /></el-icon>
+          </el-button>
+          <span class="scale-text">{{ Math.round(imageScale * 100) }}%</span>
+          <el-button circle @click="zoomIn">
+            <el-icon><ZoomIn /></el-icon>
+          </el-button>
+          <el-button circle @click="resetScale">
+            <el-icon><RefreshRight /></el-icon>
+          </el-button>
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -141,7 +182,7 @@
 import { ref, onMounted } from 'vue'
 import { getAllDetectionRecords, getGlobalDetectionStats, getDiseaseNames, exportDataset } from '@/api/detection'
 import { ElMessage } from 'element-plus'
-import { Refresh, Document, Calendar, TrendCharts, Download } from '@element-plus/icons-vue'
+import { Refresh, Document, Calendar, TrendCharts, Download, Close, ZoomIn, ZoomOut, RefreshRight } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 
 const loading = ref(false)
@@ -154,6 +195,9 @@ const selectedDisease = ref('')
 const diseaseNames = ref([])
 const selectedRecords = ref([])
 const exporting = ref(false)
+const imagePreviewVisible = ref(false)
+const currentPreviewImage = ref('')
+const imageScale = ref(1)
 
 const stats = ref({
   totalDetections: 0,
@@ -255,6 +299,36 @@ const handleSelectionChange = (selection) => {
 const handlePageChange = (page) => {
   currentPage.value = page
   loadRecords()
+}
+
+const previewImage = (url) => {
+  currentPreviewImage.value = url
+  imageScale.value = 1
+  imagePreviewVisible.value = true
+}
+
+const handleWheel = (event) => {
+  if (event.deltaY < 0) {
+    zoomIn()
+  } else {
+    zoomOut()
+  }
+}
+
+const zoomIn = () => {
+  if (imageScale.value < 3) {
+    imageScale.value += 0.2
+  }
+}
+
+const zoomOut = () => {
+  if (imageScale.value > 0.5) {
+    imageScale.value -= 0.2
+  }
+}
+
+const resetScale = () => {
+  imageScale.value = 1
 }
 
 const handleExport = async () => {
@@ -423,5 +497,93 @@ onMounted(() => {
   margin-top: 20px;
   display: flex;
   justify-content: center;
+}
+
+// 图片预览对话框样式
+:deep(.image-preview-dialog) {
+  .el-dialog__header {
+    display: none;
+  }
+  
+  .el-dialog__body {
+    padding: 0;
+    background: rgba(0, 0, 0, 0.9);
+    height: 80vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+.preview-container {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  
+  .preview-image-wrapper {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center;
+    
+    .preview-image {
+      max-width: 90%;
+      max-height: 90%;
+      object-fit: contain;
+      user-select: none;
+    }
+  }
+  
+  .close-btn {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    z-index: 9999;
+    background: rgba(255, 255, 255, 0.9);
+    border: none;
+    width: 50px;
+    height: 50px;
+    
+    &:hover {
+      background: white;
+      transform: scale(1.1);
+    }
+  }
+  
+  .scale-controls {
+    position: absolute;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 255, 255, 0.95);
+    border-radius: 30px;
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    z-index: 9999;
+    
+    .el-button {
+      border: none;
+      background: transparent;
+      
+      &:hover {
+        background: rgba(0, 0, 0, 0.05);
+      }
+    }
+    
+    .scale-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: #333;
+      min-width: 50px;
+      text-align: center;
+    }
+  }
 }
 </style>

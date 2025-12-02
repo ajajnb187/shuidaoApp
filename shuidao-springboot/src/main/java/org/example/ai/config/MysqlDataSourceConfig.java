@@ -2,6 +2,7 @@ package org.example.ai.config;
 
 import javax.sql.DataSource;
 
+import org.apache.ibatis.plugin.Interceptor;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.annotation.MapperScan;
@@ -14,6 +15,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import com.alibaba.druid.pool.DruidDataSource;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 
 import lombok.extern.slf4j.Slf4j;
@@ -54,7 +56,8 @@ public class MysqlDataSourceConfig {
     @Primary
     @Bean(name = "mysqlSqlSessionFactory")
     public SqlSessionFactory mysqlSqlSessionFactory(
-            @Qualifier("mysqlDataSource") DataSource dataSource) throws Exception {
+            @Qualifier("mysqlDataSource") DataSource dataSource,
+            MybatisPlusInterceptor mybatisPlusInterceptor) throws Exception {
         log.info("✅ 初始化MySQL SqlSessionFactory");
         
         MybatisSqlSessionFactoryBean sessionFactory = new MybatisSqlSessionFactoryBean();
@@ -64,6 +67,9 @@ public class MysqlDataSourceConfig {
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);  // 下划线转驼峰
         sessionFactory.setConfiguration(configuration);
+        
+        // ⭐ 关键：设置MyBatis-Plus插件（包括分页插件）
+        sessionFactory.setPlugins(new Interceptor[]{mybatisPlusInterceptor});
         
         return sessionFactory.getObject();
     }

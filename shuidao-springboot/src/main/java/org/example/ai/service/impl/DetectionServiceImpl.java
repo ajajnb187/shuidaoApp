@@ -95,23 +95,29 @@ public class DetectionServiceImpl implements DetectionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DetectionRecordDTO createDetectionRecord(Long userId, DetectionRecordDTO recordDTO) {
-        log.info("=====DetectionService创建检测记录=====");
-        log.info("userId: {}", userId);
-        log.info("病害名称: {}", recordDTO.getDiseaseName());
-        log.info("图片URL(DTO): {}", recordDTO.getImageUrl());
+        log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        log.info("🔥 DetectionService.createDetectionRecord 开始");
+        log.info("🔍 userId: [{}]", userId);
+        log.info("🔍 DTO病害名称: [{}]", recordDTO.getDiseaseName());
+        log.info("🔍 DTO置信度: [{}]", recordDTO.getConfidence());
+        log.info("🔍 DTO严重程度: [{}]", recordDTO.getSeverity());
+        log.info("🔍 DTO图片URL: [{}]", recordDTO.getImageUrl());
         
         DetectionRecord record = new DetectionRecord();
         BeanUtils.copyProperties(recordDTO, record);
         record.setUserId(userId);
         
-        log.info("🔍 Entity字段检查:");
-        log.info("   - userId: {}", record.getUserId());
-        log.info("   - userQuestion: {}", record.getUserQuestion());
-        log.info("   - aiDiagnosis: {}", record.getAiDiagnosis());
-        log.info("   - diseaseName: {}", record.getDiseaseName());
-        log.info("   - severity: {}", record.getSeverity());
-        log.info("   - imageUrl: {}", record.getImageUrl());
-        log.info("   - detectTime: {}", record.getDetectTime());
+        log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        log.info("� BeanUtils.copyProperties 完成后，Entity字段:");
+        log.info("🔍 Entity.userId: [{}]", record.getUserId());
+        log.info("🔍 Entity.userQuestion: [{}]", record.getUserQuestion());
+        log.info("🔍 Entity.aiDiagnosis: [{}]", record.getAiDiagnosis());
+        log.info("🔍 Entity.diseaseName: [{}] ⬅️⬅️⬅️ 关键字段", record.getDiseaseName());
+        log.info("🔍 Entity.diseaseType: [{}]", record.getDiseaseType());
+        log.info("🔍 Entity.severity: [{}]", record.getSeverity());
+        log.info("🔍 Entity.confidence: [{}]", record.getConfidenceLevel());
+        log.info("🔍 Entity.imageUrl: [{}]", record.getImageUrl());
+        log.info("🔍 Entity.detectTime: [{}]", record.getDetectTime());
         
         if (record.getDetectTime() == null) {
             record.setDetectTime(LocalDateTime.now());
@@ -175,8 +181,8 @@ public class DetectionServiceImpl implements DetectionService {
             }
         }
         
-        log.debug("转换DTO完成 - 病害名称: {}, 类型: {}, 严重程度: {}, 用户: {}", 
-            dto.getDiseaseName(), dto.getDiseaseType(), dto.getSeverity(), dto.getUserName());
+        log.info("🔄 转换DTO完成 - 记录ID: {}, 病害名称: {}, 病害类型: {}, 严重程度: {}, 用户: {}", 
+            dto.getId(), dto.getDiseaseName(), dto.getDiseaseType(), dto.getSeverity(), dto.getUserName());
         
         return dto;
     }
@@ -220,6 +226,14 @@ public class DetectionServiceImpl implements DetectionService {
         log.info("   - recordPage.getTotal() = {}", recordPage.getTotal());
         log.info("   - recordPage.getRecords().size() = {}", recordPage.getRecords().size());
         log.info("   - recordPage.getPages() = {}", recordPage.getPages());
+        
+        // 🔍 DEBUG: 打印每条记录的病害名称
+        log.info("🔍 查询到的记录详情:");
+        for (int i = 0; i < recordPage.getRecords().size(); i++) {
+            DetectionRecord record = recordPage.getRecords().get(i);
+            log.info("   记录[{}] - ID: {}, 病害名称(diseaseName): {}, 病害类型(diseaseType): {}, 严重程度: {}", 
+                i + 1, record.getId(), record.getDiseaseName(), record.getDiseaseType(), record.getSeverity());
+        }
         
         // 手动计算总数（如果MyBatis-Plus的count有问题）
         long actualTotal = recordPage.getRecords().size();
@@ -276,12 +290,12 @@ public class DetectionServiceImpl implements DetectionService {
         Long thisMonthDetections = detectionRecordMapper.selectCount(monthQuery);
         stats.put("thisMonthDetections", thisMonthDetections);
         
-        // 病害类型分布
+        // 病害名称分布（按病害名称统计，如"稻瘟病"、"东格鲁病毒病"等）
         java.util.Map<String, Long> diseaseDistribution = new java.util.HashMap<>();
         List<DetectionRecord> allRecords = detectionRecordMapper.selectList(null);
         for (DetectionRecord record : allRecords) {
-            String diseaseType = record.getDiseaseType() != null ? record.getDiseaseType() : "未知";
-            diseaseDistribution.put(diseaseType, diseaseDistribution.getOrDefault(diseaseType, 0L) + 1);
+            String diseaseName = record.getDiseaseName() != null ? record.getDiseaseName() : "未知";
+            diseaseDistribution.put(diseaseName, diseaseDistribution.getOrDefault(diseaseName, 0L) + 1);
         }
         stats.put("diseaseDistribution", diseaseDistribution);
         

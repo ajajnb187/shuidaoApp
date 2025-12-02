@@ -20,18 +20,12 @@ public class ToolMcpApplication {
 	public ToolCallbackProvider calculatorTools(CalculatorTool calculatorTool,
 												ImageSearchTool imageSearchTool,
 												WeatherTool weatherTool,
-												DiseaseSimilarityMatcherTool diseaseSimilarityMatcherTool,
-												OptimalSprayTimingTool optimalSprayTimingTool,
-												PesticideDosageCalculatorTool pesticideDosageCalculatorTool,
-												PesticideDatabaseTool pesticideDatabaseTool){
+												PesticideOptimizationTool pesticideOptimizationTool){
 		return MethodToolCallbackProvider.builder()
 				.toolObjects(calculatorTool,
 						imageSearchTool,
 						weatherTool,
-						diseaseSimilarityMatcherTool,
-						optimalSprayTimingTool,
-						pesticideDosageCalculatorTool,
-						pesticideDatabaseTool)
+						pesticideOptimizationTool)
 				.build();
 	}
 

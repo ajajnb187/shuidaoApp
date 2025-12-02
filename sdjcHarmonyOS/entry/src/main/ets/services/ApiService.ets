@@ -3,11 +3,9 @@ import http from '@ohos.net.http';
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { util } from '@kit.ArkTS';
 import { BusinessError } from '@ohos.base';
-import image from '@ohos.multimedia.image';
-import request from '@ohos.request';
 import fs from '@ohos.file.fs';
 import { common } from '@kit.AbilityKit';
-import { User, LoginRequest, RegisterRequest, LoginResponse, UpdateProfileRequest, ChangePasswordRequest } from '../models/UserModel';
+import { User, LoginRequest, RegisterRequest, LoginResponse, UpdateProfileRequest, ChangePasswordRequest, HuaweiAccountLoginRequest } from '../models/UserModel';
 import { UserManager } from '../models/UserModel';
 import { ApiConfig } from '../config/ApiConfig';
 import { 
@@ -29,7 +27,8 @@ import {
   PostPageResult,
   Topic,
   UserInteractionStats,
-  Comment
+  Comment,
+  PostGenerateResponse
 } from '../models/CommunityModel';
 
 // API响应基础类型（匹配后端ApiResponse<T>）
@@ -180,6 +179,7 @@ export class ApiService {
   // 流式请求会话管理
   private streamingSession: rcp.Session | null = null;
   private currentStreamRequestId: string | null = null;
+  private isStreamCancelled: boolean = false; // 标记流式请求是否被用户取消
 
   static getInstance(): ApiService {
     if (!ApiService.instance) {
@@ -504,6 +504,42 @@ export class ApiService {
   }
 
   /**
+   * 华为账号登录
+   */
+  async huaweiAccountLogin(request: HuaweiAccountLoginRequest): Promise<ApiResponse<LoginResponse>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/user/huawei-login`;
+    console.info('[API] 发起华为账号登录请求:', request.openId);
+
+    try {
+      const response = await this.httpRequest<LoginResponse>(
+        url,
+        http.RequestMethod.POST,
+        request
+      );
+
+      // 登录成功后保存用户信息和token
+      if (response.success && response.data) {
+        console.info('[API] ✅ 华为账号登录成功，开始保存用户数据');
+        try {
+          await UserManager.getInstance().setLoginData(response.data.user, response.data.token);
+          console.info('[API] ✅ 华为账号用户数据和Token已保存到本地');
+        } catch (saveError) {
+          console.error('[API] ❌ 保存华为账号用户数据失败:', saveError);
+        }
+      }
+
+      return response;
+    } catch (error) {
+      console.error('[API] 华为账号登录失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('华为账号登录请求失败');
+      }
+    }
+  }
+
+  /**
    * 获取当前用户信息
    */
   async getUserInfo(): Promise<ApiResponse<User>> {
@@ -597,6 +633,73 @@ export class ApiService {
         throw error;
       } else {
         throw new Error('检查登录状态失败');
+      }
+    }
+  }
+
+  /**
+   * 上传用户头像（使用Base64编码）
+   */
+  async uploadAvatar(imageBuffer: ArrayBuffer, filename: string): Promise<ApiResponse<string>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/user/avatar/upload-base64`;
+    console.info('[API] 上传用户头像');
+
+    try {
+      // 将 ArrayBuffer 转换为 Base64
+      const uint8Array = new Uint8Array(imageBuffer);
+      const base64Helper = new util.Base64Helper();
+      const base64: string = base64Helper.encodeToStringSync(uint8Array);
+      
+      console.info('[API] 图片转Base64成功，长度:', base64.length);
+      
+      const token = UserManager.getInstance().getToken();
+      console.info('[API] 头像上传Token:', token ? `已获取(${token.substring(0, 10)}...)` : '未获取');
+      
+      const httpRequest = http.createHttp();
+      
+      console.info('[API] 发送请求到:', url);
+      console.info('[API] Base64长度:', base64.length);
+      console.info('[API] Token:', token?.substring(0, 20) + '...');
+      
+      const response = await httpRequest.request(url, {
+        method: http.RequestMethod.POST,
+        header: {
+          'Content-Type': 'application/json',
+          'Authorization': token
+        },
+        extraData: JSON.stringify({ 
+          imageBase64: base64,
+          filename: filename
+        })
+      });
+
+      httpRequest.destroy();
+
+      console.info('[API] 响应状态码:', response.responseCode);
+      console.info('[API] 响应内容:', response.result);
+
+      if (response.responseCode !== 200) {
+        const errorMsg = `HTTP ${response.responseCode}: 头像上传失败`;
+        throw new Error(errorMsg);
+      }
+
+      const apiResponse = JSON.parse(response.result as string) as ApiResponse<string>;
+      console.info('[API] 头像上传API响应:', JSON.stringify(apiResponse));
+      
+      if (!apiResponse.success) {
+        const errorMsg = `头像上传失败: ${apiResponse.message || '未知错误'}`;
+        throw new Error(errorMsg);
+      }
+      
+      return apiResponse;
+
+    } catch (error) {
+      console.error('[API] 头像上传失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        const errorMsg = '头像上传失败';
+        throw new Error(errorMsg);
       }
     }
   }
@@ -712,9 +815,20 @@ export class ApiService {
 
     } catch (error) {
       console.error('[API] AI聊天流式请求异常:', error);
+      
+      // 提取友好的错误信息
       if (error instanceof Error) {
+        // 检查是否是超时错误
+        if (error.message.includes('Timeout') || error.message.includes('超时')) {
+          throw new Error('网络连接超时');
+        }
         throw error;
       } else {
+        // 检查错误对象中的超时信息
+        const errorStr = JSON.stringify(error);
+        if (errorStr.includes('Timeout') || errorStr.includes('weakNetRecvTimeout')) {
+          throw new Error('网络连接超时');
+        }
         throw new Error('AI聊天流式请求异常');
       }
     }
@@ -781,10 +895,19 @@ export class ApiService {
       // 用于累积流式内容
       let accumulatedResult = '';
       let buffer = ''; // 存储未处理完的数据
+      
+      // 重置取消标志
+      this.isStreamCancelled = false;
 
       // 创建流式接收回调
       const customHttpEventsHandler: rcp.HttpEventsHandler = {
         onDataReceive: (incomingData: ArrayBuffer) => {
+          // 🔥 检查是否已被取消，如果已取消则直接返回，不再处理数据
+          if (this.isStreamCancelled) {
+            console.info('[API] 流式请求已取消，忽略后续数据块');
+            return incomingData.byteLength;
+          }
+          
           const textDecoder = util.TextDecoder.create('utf-8');
           const chunk = textDecoder.decodeToString(new Uint8Array(incomingData));
 
@@ -859,7 +982,12 @@ export class ApiService {
         },
 
         onDataEnd: () => {
-          console.info('[API] 🏁 流式数据接收完成，最终长度:', accumulatedResult.length);
+          // 检查是否已被取消
+          if (this.isStreamCancelled) {
+            console.info('[API] 🏁 流式数据接收结束（已被用户取消）');
+          } else {
+            console.info('[API] 🏁 流式数据接收完成，最终长度:', accumulatedResult.length);
+          }
         }
       };
 
@@ -888,15 +1016,27 @@ export class ApiService {
 
     } catch (error) {
       console.error('[API] rcp流式请求异常:', error);
+      
+      // 提取友好的错误信息
       if (error instanceof Error) {
+        // 检查是否是超时错误
+        if (error.message.includes('Timeout') || JSON.stringify(error).includes('Timeout')) {
+          throw new Error('网络连接超时');
+        }
         throw error;
       } else {
+        // 检查错误对象中的超时信息
+        const errorStr = JSON.stringify(error);
+        if (errorStr.includes('Timeout') || errorStr.includes('weakNetRecvTimeout')) {
+          throw new Error('网络连接超时');
+        }
         throw new Error('rcp流式请求异常');
       }
     } finally {
-      // 清理session引用
+      // 清理session引用和取消标志
       this.streamingSession = null;
       this.currentStreamRequestId = null;
+      this.isStreamCancelled = false;
     }
   }
   
@@ -907,10 +1047,12 @@ export class ApiService {
     try {
       if (this.streamingSession && this.currentStreamRequestId) {
         console.info('[API] 正在取消流式请求，RequestID:', this.currentStreamRequestId);
+        // 设置取消标志，阻止后续回调处理数据
+        this.isStreamCancelled = true;
         // RCP会话会在请求完成或出错时自动清理，这里只需要标记取消
         this.streamingSession = null;
         this.currentStreamRequestId = null;
-        console.info('[API] 流式请求已取消');
+        console.info('[API] 流式请求已取消，后续数据将被忽略');
         return true;
       } else {
         console.warn('[API] 没有活跃的流式请求可取消');
@@ -1551,11 +1693,13 @@ export class ApiService {
     size: number = 20, 
     type?: string, 
     keyword?: string, 
+    location?: string,
     orderBy: string = 'latest'
   ): Promise<ApiResponse<PostPageResult>> {
     let url = `${ApiConfig.getInstance().getBaseUrl()}/community/posts?page=${page}&size=${size}&orderBy=${orderBy}`;
     if (type) url += `&type=${type}`;
     if (keyword) url += `&keyword=${encodeURIComponent(keyword)}`;
+    if (location) url += `&location=${encodeURIComponent(location)}`;
     
     console.info('[API] 获取社区帖子列表');
 
@@ -1572,6 +1716,32 @@ export class ApiService {
         throw error;
       } else {
         throw new Error('获取社区帖子列表失败');
+      }
+    }
+  }
+
+  /**
+   * 获取用户发布的帖子列表
+   */
+  async getUserPosts(
+    authorId: string,
+    page: number = 1,
+    size: number = 20
+  ): Promise<ApiResponse<PostPageResult>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/community/users/${authorId}/posts?page=${page}&size=${size}`;
+    console.info('[API] 获取用户发布的帖子列表，作者ID:', authorId);
+
+    try {
+      return await this.httpRequest<PostPageResult>(
+        url,
+        http.RequestMethod.GET
+      );
+    } catch (error) {
+      console.error('[API] 获取用户帖子列表失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('获取用户帖子列表失败');
       }
     }
   }
@@ -1596,6 +1766,119 @@ export class ApiService {
         throw error;
       } else {
         throw new Error('获取帖子详情失败');
+      }
+    }
+  }
+
+  /**
+   * 逆地理编码（GPS坐标转地址）
+   */
+  async reverseGeocode(latitude: number, longitude: number): Promise<ApiResponse<string>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/gps/reverse-geocode?lat=${latitude}&lng=${longitude}`;
+    console.info('[API] 调用逆地理编码 API');
+
+    try {
+      return await this.httpRequest<string>(
+        url,
+        http.RequestMethod.GET,
+        undefined
+      );
+    } catch (error) {
+      console.error('[API] 逆地理编码失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('逆地理编码失败');
+      }
+    }
+  }
+
+  /**
+   * 🔥 将MinIO图片URL转换为后端代理URL（社区帖子图片显示）
+   * 解决HarmonyOS模拟器无法直接访问MinIO签名URL的问题
+   * 
+   * MinIO URL格式: http://localhost:9000/rice-disease-images/xxx.jpg?签名参数
+   * 代理URL格式: http://10.0.2.2:8084/api/detection/image-proxy/xxx.jpg
+   */
+  convertToProxyImageUrl(minioUrl: string | undefined): string | undefined {
+    if (!minioUrl) return undefined;
+    
+    try {
+      // 提取对象名（bucket后面的部分，去除签名参数）
+      // 例如: http://localhost:9000/rice-disease-images/xxx.jpg?X-Amz-Algorithm=...
+      // 提取: xxx.jpg
+      const match = minioUrl.match(/rice-disease-images\/([^?]+)/);
+      if (match && match[1]) {
+        const objectName = match[1];
+        // 使用后端代理接口
+        const proxyUrl = `http://10.0.2.2:8084/api/detection/image-proxy/${objectName}`;
+        console.info('[API] 🔄 图片URL转换 - 原始:', minioUrl);
+        console.info('[API] 🔄 图片URL转换 - 代理:', proxyUrl);
+        return proxyUrl;
+      }
+    } catch (e) {
+      console.error('[API] ❌ 图片URL转换失败:', e);
+    }
+    
+    return minioUrl; // 转换失败，返回原URL
+  }
+
+  /**
+   * 🔥 将代理URL转换回原始MinIO URL（用于数据库存储）
+   * 确保数据库存储的是原始MinIO URL而不是代理URL
+   * 
+   * 代理URL格式: http://10.0.2.2:8084/api/detection/image-proxy/xxx.jpg
+   * MinIO URL格式: http://localhost:9000/rice-disease-images/xxx.jpg
+   */
+  convertToOriginalImageUrl(proxyUrl: string | undefined): string | undefined {
+    if (!proxyUrl) return undefined;
+    
+    try {
+      // 检查是否是代理URL
+      const proxyMatch = proxyUrl.match(/\/api\/detection\/image-proxy\/(.+)$/);
+      if (proxyMatch && proxyMatch[1]) {
+        const objectName = proxyMatch[1];
+        // 转换为原始MinIO URL（不带签名参数，后端会重新生成签名）
+        const originalUrl = `http://localhost:9000/rice-disease-images/${objectName}`;
+        console.info('[API] 🔄 代理URL转原始URL - 代理:', proxyUrl);
+        console.info('[API] 🔄 代理URL转原始URL - 原始:', originalUrl);
+        return originalUrl;
+      }
+    } catch (e) {
+      console.error('[API] ❌ 代理URL转换失败:', e);
+    }
+    
+    return proxyUrl; // 不是代理URL或转换失败，返回原URL
+  }
+
+  /**
+   * AI生成帖子内容
+   */
+  async generatePost(diseases: string[], detectionResult: string, preferredType?: string): Promise<ApiResponse<PostGenerateResponse>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/ai/generate-post`;
+    console.info('[API] 调用AI生成帖子');
+
+    try {
+      const requestData: Record<string, Object> = {
+        'diseases': diseases,
+        'detectionResult': detectionResult
+      };
+      
+      if (preferredType) {
+        requestData['preferredType'] = preferredType;
+      }
+      
+      return await this.httpRequest<PostGenerateResponse>(
+        url,
+        http.RequestMethod.POST,
+        requestData
+      );
+    } catch (error) {
+      console.error('[API] AI生成帖子失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('AI生成帖子失败');
       }
     }
   }
@@ -1658,9 +1941,7 @@ export class ApiService {
     try {
       return await this.httpRequest<void>(
         url,
-        http.RequestMethod.DELETE,
-        undefined,
-        { 'userId': '1' }
+        http.RequestMethod.DELETE
       );
     } catch (error) {
       console.error('[API] 删除社区帖子失败:', error);
@@ -1811,30 +2092,6 @@ export class ApiService {
   }
 
   /**
-   * 获取用户发布的帖子
-   */
-  async getUserPosts(userId: string, page: number = 1, size: number = 20): Promise<ApiResponse<PostPageResult>> {
-    const url = `${ApiConfig.getInstance().getBaseUrl()}/community/users/${userId}/posts?page=${page}&size=${size}`;
-    console.info('[API] 获取用户发布的帖子');
-
-    try {
-      return await this.httpRequest<PostPageResult>(
-        url,
-        http.RequestMethod.GET,
-        undefined,
-        { 'userId': '1' }
-      );
-    } catch (error) {
-      console.error('[API] 获取用户发布的帖子失败:', error);
-      if (error instanceof Error) {
-        throw error;
-      } else {
-        throw new Error('获取用户发布的帖子失败');
-      }
-    }
-  }
-
-  /**
    * 更新帖子评论数
    */
   async updatePostCommentsCount(postId: string, delta: number): Promise<ApiResponse<void>> {
@@ -1938,6 +2195,28 @@ export class ApiService {
         throw error;
       } else {
         throw new Error('切换评论点赞状态失败');
+      }
+    }
+  }
+
+  /**
+   * 获取当前位置信息
+   */
+  async getCurrentLocation(gpsLocation?: string): Promise<ApiResponse<string>> {
+    let url = `${ApiConfig.getInstance().getBaseUrl()}/community/location`;
+    if (gpsLocation) {
+      url += `?gpsLocation=${encodeURIComponent(gpsLocation)}`;
+    }
+    console.info('[API] 获取当前位置信息');
+
+    try {
+      return await this.httpRequest<string>(url, http.RequestMethod.GET);
+    } catch (error) {
+      console.error('[API] 获取位置信息失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('获取位置信息失败');
       }
     }
   }
@@ -2603,19 +2882,25 @@ export class ApiService {
   /**
    * 保存消息到会话历史
    */
-  async saveMessageToConversation(conversationId: string, messageType: string, content: string): Promise<ApiResponse<Object>> {
+  async saveMessageToConversation(conversationId: string, messageType: string, content: string, imageUrl?: string): Promise<ApiResponse<Object>> {
     interface SaveMessageRequest {
       messageType: string;
       content: string;
+      imageUrl?: string;  // 🔥 新增：图片URL（可选）
     }
     const url = `${ApiConfig.getInstance().getBaseUrl()}/conversation/message/${conversationId}`;
-    console.info('[API] 保存消息到会话:', conversationId, '类型:', messageType);
+    console.info('[API] 保存消息到会话:', conversationId, '类型:', messageType, '图片URL:', imageUrl ? '有' : '无');
 
     try {
       const requestBody: SaveMessageRequest = {
         messageType: messageType,
         content: content
       };
+      
+      // 🔥 如果有图片URL，则添加到请求体
+      if (imageUrl) {
+        requestBody.imageUrl = imageUrl;
+      }
       
       const response = await this.httpRequest<Object>(
         url,
@@ -2648,7 +2933,13 @@ export class ApiService {
     severity: string = '中度'
   ): Promise<SaveDetectionResult> {
     const baseUrl = `${ApiConfig.getInstance().getBaseUrl()}/detection-records/save`;
-    console.info('[API] 保存检测记录，病害:', diseaseName, '置信度:', confidence);
+    console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.info('[API] 🔥 saveDetectionRecord 方法被调用');
+    console.info('[API] 🔍 病害名称:', diseaseName);
+    console.info('[API] 🔍 置信度:', confidence);
+    console.info('[API] 🔍 严重程度:', severity);
+    console.info('[API] 🔍 检测ID:', detectionId);
+    console.info('[API] 🔍 图片URI:', imageUri);
 
     try {
       // 1. 参考检测接口的方式：先复制文件到临时目录，再读取
@@ -2684,7 +2975,7 @@ export class ApiService {
       const fileHeaderHex = Array.from(testBytes).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
       console.info('[API] 🔍 文件头(前10字节):', fileHeaderHex);
       
-      // 检查图片类型
+      // 检查图片类型（仅用于日志输出，不影响上传）
       const firstByte = testBytes[0];
       const secondByte = testBytes[1];
       let imageType = 'unknown';
@@ -2697,11 +2988,12 @@ export class ApiService {
       }
       console.info('[API] 🔍 检测到图片类型:', imageType);
       
+      // 注意：不再强制检查格式，因为：
+      // 1. Python推理服务已经成功处理了图片（检测结果已出）
+      // 2. 用户从相册选择的必定是有效图片
+      // 3. MinIO可以接受任何格式的文件
       if (imageType === 'unknown') {
-        console.error('[API] ❌ 错误：无法识别的图片格式！');
-        // 删除临时文件
-        try { fs.unlinkSync(tempPath); } catch (e) {}
-        throw new Error('无法识别的图片格式');
+        console.warn('[API] ⚠️ 未识别的标准图片格式，但继续上传（可能是特殊编码的图片）');
       }
       
       // 转换为Base64
@@ -2949,4 +3241,235 @@ export class ApiService {
       throw new Error(error instanceof Error ? error.message : '上传图片失败');
     }
   }
+
+  /**
+   * 获取最近的检测记录
+   * @param limit 获取数量，默认3条
+   */
+  async getRecentDetections(limit: number = 3): Promise<ApiResponse<Array<Object>>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/detection-records/recent?limit=${limit}`;
+    console.info('[API] 获取最近检测记录，数量:', limit);
+
+    try {
+      return await this.httpRequest<Array<Object>>(
+        url,
+        http.RequestMethod.GET
+      );
+    } catch (error) {
+      console.error('[API] 获取最近检测记录失败:', error);
+      throw new Error(error instanceof Error ? error.message : '获取检测记录失败');
+    }
+  }
+
+  // ===================
+  // 应用管理相关API
+  // ===================
+
+  /**
+   * 检查应用更新
+   * @param currentVersion 当前版本号
+   * @param currentVersionCode 当前版本代码
+   */
+  async checkUpdate(currentVersion?: string, currentVersionCode?: number): Promise<ApiResponse<AppVersionInfo>> {
+    let url = `${ApiConfig.getInstance().getBaseUrl()}/app/check-update`;
+    
+    // 添加查询参数
+    const params: string[] = [];
+    if (currentVersion) {
+      params.push(`currentVersion=${encodeURIComponent(currentVersion)}`);
+    }
+    if (currentVersionCode !== undefined) {
+      params.push(`currentVersionCode=${currentVersionCode}`);
+    }
+    if (params.length > 0) {
+      url += '?' + params.join('&');
+    }
+    
+    console.info('[API] 检查应用更新，当前版本:', currentVersion, '版本代码:', currentVersionCode);
+
+    try {
+      return await this.httpRequest<AppVersionInfo>(
+        url,
+        http.RequestMethod.GET
+      );
+    } catch (error) {
+      console.error('[API] 检查更新失败:', error);
+      throw new Error(error instanceof Error ? error.message : '检查更新失败');
+    }
+  }
+
+  /**
+   * 获取版本更新日志
+   * @param version 版本号
+   */
+  async getChangeLog(version?: string): Promise<ApiResponse<string>> {
+    let url = `${ApiConfig.getInstance().getBaseUrl()}/app/changelog`;
+    if (version) {
+      url += `?version=${encodeURIComponent(version)}`;
+    }
+    
+    console.info('[API] 获取更新日志，版本:', version);
+
+    try {
+      return await this.httpRequest<string>(
+        url,
+        http.RequestMethod.GET
+      );
+    } catch (error) {
+      console.error('[API] 获取更新日志失败:', error);
+      throw new Error(error instanceof Error ? error.message : '获取更新日志失败');
+    }
+  }
+
+  // =================== 治疗措施收藏相关接口 ===================
+
+  /**
+   * 添加治疗措施收藏
+   */
+  async addTreatmentFavorite(request: TreatmentFavoriteRequest): Promise<ApiResponse<void>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/treatment-favorites`;
+    console.info('[API] 添加治疗措施收藏');
+
+    try {
+      return await this.httpRequest<void>(url, http.RequestMethod.POST, request);
+    } catch (error) {
+      console.error('[API] 添加治疗措施收藏失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('添加治疗措施收藏失败');
+      }
+    }
+  }
+
+  /**
+   * 删除治疗措施收藏
+   */
+  async deleteTreatmentFavorite(favoriteId: string): Promise<ApiResponse<void>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/treatment-favorites/${favoriteId}`;
+    console.info('[API] 删除治疗措施收藏');
+
+    try {
+      return await this.httpRequest<void>(url, http.RequestMethod.DELETE);
+    } catch (error) {
+      console.error('[API] 删除治疗措施收藏失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('删除治疗措施收藏失败');
+      }
+    }
+  }
+
+  /**
+   * 获取用户的治疗措施收藏列表
+   */
+  async getTreatmentFavorites(page: number = 1, size: number = 20): Promise<ApiResponse<TreatmentFavoritePageResult>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/treatment-favorites?page=${page}&size=${size}`;
+    console.info('[API] 获取治疗措施收藏列表');
+
+    try {
+      return await this.httpRequest<TreatmentFavoritePageResult>(url, http.RequestMethod.GET);
+    } catch (error) {
+      console.error('[API] 获取治疗措施收藏列表失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('获取治疗措施收藏列表失败');
+      }
+    }
+  }
+
+  /**
+   * 获取治疗措施收藏详情
+   */
+  async getTreatmentFavoriteDetail(favoriteId: string): Promise<ApiResponse<TreatmentFavoriteInfo>> {
+    const url = `${ApiConfig.getInstance().getBaseUrl()}/treatment-favorites/${favoriteId}`;
+    console.info('[API] 获取治疗措施收藏详情');
+
+    try {
+      return await this.httpRequest<TreatmentFavoriteInfo>(url, http.RequestMethod.GET);
+    } catch (error) {
+      console.error('[API] 获取治疗措施收藏详情失败:', error);
+      if (error instanceof Error) {
+        throw error;
+      } else {
+        throw new Error('获取治疗措施收藏详情失败');
+      }
+    }
+  }
+}
+
+// 应用版本信息接口
+export interface AppVersionInfo {
+  versionName: string;
+  versionCode: number;
+  needUpdate: boolean;
+  forceUpdate: boolean;
+  updateTitle: string;
+  updateDescription: string;
+  downloadUrl?: string;
+  appGalleryUrl?: string;
+  updateTime?: string;
+  fileSize?: number;
+  changeLog?: string;
+}
+
+// =================== 治疗措施收藏相关接口 ===================
+
+// 治疗措施收藏请求接口
+export interface TreatmentFavoriteRequest {
+  diseaseName: string;
+  fieldArea: number;
+  budget?: number | null;
+  pesticides: RecommendedPesticideRequest[];
+  combinationAdvice?: string;
+  recommendSummary?: string;
+  totalCost: number;
+}
+
+// 推荐农药请求接口
+export interface RecommendedPesticideRequest {
+  name: string;
+  type: string;
+  dosage: string;
+  price: number;
+  totalPrice: number;
+  usage: string;
+  precautions: string;
+  effectiveness: string;
+}
+
+// 治疗措施收藏信息接口
+export interface TreatmentFavoriteInfo {
+  id: string;
+  diseaseName: string;
+  fieldArea: number;
+  budget?: number;
+  pesticides: RecommendedPesticideInfo[];
+  combinationAdvice?: string;
+  recommendSummary?: string;
+  totalCost: number;
+  createTime: string;
+}
+
+// 推荐农药信息接口
+export interface RecommendedPesticideInfo {
+  name: string;
+  type: string;
+  dosage: string;
+  price: number;
+  totalPrice: number;
+  usage: string;
+  precautions: string;
+  effectiveness: string;
+}
+
+// 治疗措施收藏分页结果接口
+export interface TreatmentFavoritePageResult {
+  favorites: TreatmentFavoriteInfo[];
+  total: number;
+  pages: number;
+  current: number;
+  size: number;
 }

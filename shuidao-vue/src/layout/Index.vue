@@ -39,18 +39,12 @@
             </template>
           </el-menu-item>
           
-          <el-sub-menu index="community" class="menu-submenu">
+          <el-menu-item index="/community" class="menu-item">
+            <el-icon class="menu-icon"><ChatDotRound /></el-icon>
             <template #title>
-              <el-icon class="menu-icon"><ChatDotRound /></el-icon>
               <span class="menu-title">社区管理</span>
             </template>
-            <el-menu-item index="/community/posts" class="submenu-item">
-              <span>📝 帖子管理</span>
-            </el-menu-item>
-                   <el-menu-item index="/community/topics" class="submenu-item">
-              <span>🏷️ 话题管理</span>
-            </el-menu-item>
-          </el-sub-menu>
+          </el-menu-item>
           
           <el-menu-item index="/detection" class="menu-item">
             <el-icon class="menu-icon"><Document /></el-icon>
@@ -209,9 +203,7 @@ const currentPageTitle = computed(() => {
   const titles = {
     '/dashboard': '数据统计',
     '/users': '用户管理',
-    '/community/posts': '帖子管理',
-    '/community/comments': '评论管理',
-    '/community/topics': '话题管理',
+    '/community': '社区管理',
     '/detection': '检测记录',
     '/pesticides': '农药管理',
     '/documents': '知识库管理',

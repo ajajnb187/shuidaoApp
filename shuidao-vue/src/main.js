@@ -20,5 +20,5 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
 app.use(router)
 app.use(pinia)
 app.use(ElementPlus, { locale: zhCn })
-
+app.config.devtools = false // 关键配置：关闭Vue Devtools调试面板
 app.mount('#app')

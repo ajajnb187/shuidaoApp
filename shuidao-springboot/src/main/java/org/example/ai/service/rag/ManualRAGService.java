@@ -24,7 +24,7 @@ public class ManualRAGService {
     }
 
     /**
-     * 为诊断消息添加RAG上下文
+     * 为诊断消息添加RAG上下文（用于病虫害诊断场景）
      * 
      * @param originalMessage 原始诊断消息
      * @param topK 检索文档数量
@@ -32,11 +32,24 @@ public class ManualRAGService {
      * @return 增强后的消息（包含相关知识上下文）
      */
     public String enhanceMessageWithRAG(String originalMessage, int topK, double threshold) {
+        return enhanceMessageWithRAG(originalMessage, topK, threshold, true);
+    }
+
+    /**
+     * RAG增强核心方法
+     * 
+     * @param originalMessage 原始消息
+     * @param topK 检索文档数量
+     * @param threshold 相似度阈值
+     * @param isDiagnosis 是否为诊断场景（true=诊断，false=问答）
+     * @return 增强后的消息
+     */
+    private String enhanceMessageWithRAG(String originalMessage, int topK, double threshold, boolean isDiagnosis) {
         try {
             // 清理查询文本，移除可能影响embedding的标记
             String cleanQuery = cleanQueryText(originalMessage);
-            log.info("开始RAG增强，原始查询：{}，清理后：{}，topK：{}，阈值：{}", 
-                     originalMessage, cleanQuery, topK, threshold);
+            log.info("开始RAG增强 [{}模式]，原始查询：{}，清理后：{}，topK：{}，阈值：{}", 
+                     isDiagnosis ? "诊断" : "问答", originalMessage, cleanQuery, topK, threshold);
             
             // 1. 从向量存储中检索相关文档（使用清理后的查询）
             List<Document> relevantDocs = vectorStoreService.searchSimilar(cleanQuery, topK, threshold);
@@ -54,56 +67,98 @@ public class ManualRAGService {
                 }
             }
             
+            // 2. 根据是否检索到文档和场景类型，使用不同的增强策略
             if (relevantDocs.isEmpty()) {
-                log.info("未找到相关文档，使用AI自有知识");
-                // 即使没有找到文档，也要添加明确的指导
-                return originalMessage + "\n\n" +
-                       "【重要提示】\n" +
-                       "1. 请严格基于上述检测结果中提到的具体病虫害名称进行分析，不要改变或替换检测到的病害名称。\n" +
-                       "2. 如果检测结果中明确提到了病虫害名称（如纹枯病、叶斑病等），必须针对该病害进行诊断和防治方案建议。\n" +
-                       "3. 知识库中暂无相关文档，请基于你的专业知识提供准确、实用的诊断建议和防治方案。";
+                return handleEmptyContext(originalMessage, isDiagnosis);
+            } else {
+                return handleWithContext(originalMessage, relevantDocs, isDiagnosis);
             }
-            
-            // 2. 构建上下文信息
-            StringBuilder contextBuilder = new StringBuilder();
-            contextBuilder.append("【知识库参考资料】\n\n");
-            
-            for (int i = 0; i < relevantDocs.size(); i++) {
-                Document doc = relevantDocs.get(i);
-                String source = (String) doc.getMetadata().get("source");
-                String category = (String) doc.getMetadata().get("category");
-                
-                contextBuilder.append(String.format("参考资料%d", i + 1));
-                if (source != null) {
-                    contextBuilder.append(" - 来源：").append(source);
-                }
-                if (category != null) {
-                    contextBuilder.append(" | 类别：").append(category);
-                }
-                contextBuilder.append("\n");
-                contextBuilder.append(doc.getText());
-                contextBuilder.append("\n\n");
-            }
-            
-            // 3. 组合原始消息和上下文，添加明确的分析要求
-            String enhancedMessage = contextBuilder.toString() + 
-                "---\n\n" +
-                "【检测结果】\n" + originalMessage + "\n\n" +
-                "【分析要求】\n" +
-                "1. ⚠️ 必须严格基于上述【检测结果】中提到的具体病虫害名称进行分析，绝对不要改变或替换检测到的病害名称！\n" +
-                "2. 如果检测结果明确提到了病害名称（如纹枯病、稻瘟病、叶斑病等），你的所有分析和建议都必须针对该病害。\n" +
-                "3. 【知识库参考资料】仅作为补充信息，用于丰富防治方案的细节，但不能改变检测结果中的病害诊断。\n" +
-                "4. 如果参考资料中的病害与检测结果不一致，请忽略参考资料，以检测结果为准。\n" +
-                "5. 请结合参考资料和你的专业知识，针对检测到的病害提供准确、实用、详细的防治方案。";
-            
-            log.info("RAG增强完成，添加了{}个参考文档，增强消息长度：{}", relevantDocs.size(), enhancedMessage.length());
-            return enhancedMessage;
             
         } catch (Exception e) {
             log.warn("RAG增强失败，使用原始消息：{}", e.getMessage());
-            // 失败时也添加基本指导
-            return originalMessage + "\n\n请严格基于上述检测结果进行分析，提供准确的诊断和防治建议。";
+            return originalMessage;
         }
+    }
+
+    /**
+     * 处理未检索到文档的情况
+     */
+    private String handleEmptyContext(String originalMessage, boolean isDiagnosis) {
+        log.info("未找到相关文档，直接使用AI自有知识");
+        
+        if (isDiagnosis) {
+            // 诊断场景：检测结果已经包含病害名称，AI应直接基于此诊断
+            return originalMessage + "\n\n" +
+                   "【重要提示】知识库中暂无相关参考资料，请基于你的专业知识和上述检测结果，" +
+                   "提供准确、实用的诊断分析和防治方案。";
+        } else {
+            // 问答场景：用户可能问任何问题，AI应自然回答
+            // 添加简短提示，避免使用诊断模板
+            return "【用户问题】\n" + originalMessage + "\n\n" +
+                   "【回答提示】\n" +
+                   "这是用户的咨询问题，请基于会话历史和你的专业知识直接回答用户的问题，" +
+                   "不要使用完整诊断模板，保持回答简洁有针对性。";
+        }
+    }
+
+    /**
+     * 处理检索到文档的情况
+     */
+    private String handleWithContext(String originalMessage, List<Document> relevantDocs, boolean isDiagnosis) {
+        // 构建上下文信息
+        StringBuilder contextBuilder = new StringBuilder();
+        contextBuilder.append("【知识库参考资料】\n\n");
+        
+        for (int i = 0; i < relevantDocs.size(); i++) {
+            Document doc = relevantDocs.get(i);
+            String source = (String) doc.getMetadata().get("source");
+            String category = (String) doc.getMetadata().get("category");
+            
+            contextBuilder.append(String.format("参考资料%d", i + 1));
+            if (source != null) {
+                contextBuilder.append(" - 来源：").append(source);
+            }
+            if (category != null) {
+                contextBuilder.append(" | 类别：").append(category);
+            }
+            contextBuilder.append("\n");
+            contextBuilder.append(doc.getText());
+            contextBuilder.append("\n\n");
+        }
+        
+        // 根据场景类型组装最终消息
+        String enhancedMessage;
+        if (isDiagnosis) {
+            // 诊断场景：强调基于检测结果，参考资料为辅
+            enhancedMessage = contextBuilder.toString() + 
+                "---\n\n" +
+                "【用户输入/检测结果】\n" + originalMessage + "\n\n" +
+                "【重要分析指导 - 必须严格遵守】\n" +
+                "1. 检测结果优先原则：上述检测结果中的病害名称是图像AI识别结果，具有最高权威性，必须以此为准，不得擅自更改。\n" +
+                "2. 参考资料使用：知识库参考资料仅用于补充该病害的专业知识和防治方案细节，不得用于改变检测出的病害类型。\n" +
+                "3. 严禁混淆病害：即使症状可能与其他病害相似，也必须基于检测结果中的病害名称诊断，不得提及其他病害。\n" +
+                "4. 正确做法：检测结果是叶斑病，就必须诊断为叶斑病并提供叶斑病防治方案，不能说可能是纹枯病或其他病害。\n" +
+                "5. 知识库匹配：优先使用与检测病害名称完全匹配的参考资料，忽略其他病害的内容。\n" +
+                "6. 输出要求：提供实用可操作的防治建议，所有建议必须针对检测结果中的病害。";
+        } else {
+            // 问答场景：直接回答用户问题
+            enhancedMessage = contextBuilder.toString() + 
+                "---\n\n" +
+                "【用户问题】\n" + originalMessage + "\n\n" +
+                "【回答指导 - 请严格遵守】\n" +
+                "1. 这是用户的后续咨询问题，不是初始诊断请求，不要使用完整诊断模板回复。\n" +
+                "2. 直接针对用户的具体问题作答：\n" +
+                "   - 如果用户问症状，只回答症状特征\n" +
+                "   - 如果用户问危害，只回答危害影响\n" +
+                "   - 如果用户问防治，只回答防治方法\n" +
+                "   - 如果用户问用药，只回答用药建议\n" +
+                "3. 结合【知识库参考资料】中的专业知识，保持回答简洁专业。\n" +
+                "4. 不要输出诊断结果、症状分析、发病原因、风险评估等完整章节，除非用户明确要求。\n" +
+                "5. 回答要有针对性，直接满足用户需求。";
+        }
+        
+        log.info("RAG增强完成，添加了{}个参考文档，增强消息长度：{}", relevantDocs.size(), enhancedMessage.length());
+        return enhancedMessage;
     }
 
     /**
@@ -127,12 +182,11 @@ public class ManualRAGService {
      * @return 增强后的消息
      */
     public String enhanceChatMessageWithRAG(String originalMessage) {
-        // 🎯 优化策略（基于RAG最佳实践）：
-        // - Chunk大小已优化到250 tokens，语义更聚焦
-        // - topK=30：因为chunk更小，需要更多片段来覆盖完整上下文
-        // - threshold=0.65：过滤低相关度内容，提高精准度
-        //   (distance < 0.65 表示相似度较高，适合精确检索)
-        return enhanceMessageWithRAG(originalMessage, 30, 0.48);
+        // 🎯 问答场景优化策略：
+        // - topK=20：问答场景需要精准匹配，不需要太多文档
+        // - threshold=0.55：适中的阈值，平衡召回率和精准度
+        // - isDiagnosis=false：问答模式，不强调检测结果
+        return enhanceMessageWithRAG(originalMessage, 20, 0.55, false);
     }
 
     /**
@@ -143,11 +197,10 @@ public class ManualRAGService {
      */
     public String enhanceDiagnosisMessageWithRAG(String originalMessage) {
         // 🎯 诊断场景优化策略：
-        // - Chunk大小已优化到250 tokens，更精细的病害知识切割
-        // - topK=40：诊断需要更全面的知识支持，增加检索数量
-        // - threshold=0.70：诊断场景容忍度略高，避免遗漏关键信息
-        //   (允许distance在0.7以内的内容，确保召回率)
-        return enhanceMessageWithRAG(originalMessage, 40, 0.48);
+        // - topK=30：诊断需要较全面的知识支持
+        // - threshold=0.60：适中的阈值，确保检索到的都是相关内容
+        // - isDiagnosis=true：诊断模式，强调基于检测结果
+        return enhanceMessageWithRAG(originalMessage, 30, 0.60, true);
     }
 
     /**
