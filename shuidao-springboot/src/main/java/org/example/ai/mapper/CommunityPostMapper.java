@@ -1,14 +1,15 @@
 package org.example.ai.mapper;
 
-import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import java.util.List;
+
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 import org.example.ai.entity.CommunityPost;
 
-import java.util.List;
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 /**
  * 社区帖子Mapper
@@ -35,6 +36,15 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         "<if test='keyword != null and keyword != \"\"'>",
         "AND (cp.title LIKE CONCAT('%', #{keyword}, '%') OR cp.content LIKE CONCAT('%', #{keyword}, '%'))",
         "</if>",
+        "<if test='location != null and location != \"\" and location != \"全国\"'>",
+        "AND (",
+        "cp.location LIKE CONCAT('%', #{location}, '%')",
+        "OR #{location} LIKE CONCAT('%', SUBSTRING_INDEX(cp.location, '省', 1), '%')",
+        "OR #{location} LIKE CONCAT('%', SUBSTRING_INDEX(cp.location, '市', 1), '%')",
+        "OR cp.location LIKE CONCAT('%', SUBSTRING_INDEX(#{location}, '省', 1), '%')",
+        "OR cp.location LIKE CONCAT('%', SUBSTRING_INDEX(#{location}, '市', 1), '%')",
+        ")",
+        "</if>",
         "ORDER BY",
         "<choose>",
         "<when test='orderBy == \"hot\"'>cp.likes_count DESC, cp.views_count DESC, cp.create_time DESC</when>",
@@ -48,6 +58,7 @@ public interface CommunityPostMapper extends BaseMapper<CommunityPost> {
         @Param("userId") Long userId,
         @Param("type") String type,
         @Param("keyword") String keyword,
+        @Param("location") String location,
         @Param("orderBy") String orderBy
     );
 

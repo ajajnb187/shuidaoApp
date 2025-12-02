@@ -57,6 +57,17 @@ export interface ChangePasswordRequest {
   newPassword: string;
 }
 
+// 华为账号登录请求模型
+export interface HuaweiAccountLoginRequest {
+  authorizationCode: string;  // 华为账号授权码
+  idToken?: string;           // ID Token (可选)
+  openId: string;             // OpenID
+  unionId: string;            // UnionID
+  displayName: string;        // 用户显示名称
+  avatarUrl?: string;         // 头像URL
+  email?: string;             // 邮箱
+}
+
 // 用户状态管理 - 增强版
 export class UserManager {
   private static instance: UserManager;

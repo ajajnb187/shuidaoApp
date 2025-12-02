@@ -77,7 +77,11 @@ public class ConversationService {
             throw new RuntimeException("会话不存在或无权访问");
         }
         
-        return toDTO(conversation, true);
+        log.info("🔍 获取会话详情 - 会话ID: {}, 用户ID: {}", conversationId, userId);
+        ConversationDTO dto = toDTO(conversation, true);
+        log.info("📊 会话包含 {} 条消息", dto.getMessages() != null ? dto.getMessages().size() : 0);
+        
+        return dto;
     }
     
     /**
@@ -103,6 +107,19 @@ public class ConversationService {
      */
     @Transactional("postgresTransactionManager")
     public void addMessage(String conversationId, String messageType, String content) {
+        addMessage(conversationId, messageType, content, null);
+    }
+    
+    /**
+     * 添加消息到会话（带图片URL）
+     * 
+     * 🔥 消息类型说明：
+     * - system消息：检测结果，包含文本 + 图片URL（imageUrl不为null）
+     * - user消息：用户提问，仅包含文本（imageUrl为null）
+     * - ai消息：AI回复，仅包含文本（imageUrl为null）
+     */
+    @Transactional("postgresTransactionManager")
+    public void addMessage(String conversationId, String messageType, String content, String imageUrl) {
         ChatConversation conversation = conversationMapper.selectById(conversationId);
         if (conversation == null) {
             log.warn("会话不存在 - 会话ID: {}", conversationId);
@@ -113,8 +130,9 @@ public class ConversationService {
         ChatMessage message = new ChatMessage();
         message.setMessageId(messageId);
         message.setConversationId(conversationId);
-        message.setMessageType(messageType);
+        message.setMessageType(messageType);  // system / user / ai
         message.setContent(content);
+        message.setImageUrl(imageUrl);  // 🔥 图片URL（仅system消息有值，其他为null）
         message.setCreatedAt(LocalDateTime.now());
         message.setDeleted(false);
         
@@ -127,7 +145,8 @@ public class ConversationService {
         conversation.setLastActiveAt(LocalDateTime.now());
         conversationMapper.update(conversation);
         
-        log.info("添加消息成功 - 会话ID: {}, 消息类型: {}, 内容长度: {}", conversationId, messageType, content.length());
+        log.info("✅ 消息已保存 - 类型: {}, 内容长度: {}, 图片: {}", 
+            messageType, content.length(), imageUrl != null ? "有" : "无");
     }
     
     /**
@@ -177,7 +196,15 @@ public class ConversationService {
         dto.setMessageId(message.getMessageId());
         dto.setMessageType(message.getMessageType());
         dto.setContent(message.getContent());
+        dto.setImageUrl(message.getImageUrl());  // 🔥 新增：传递图片URL
         dto.setCreatedAt(message.getCreatedAt());
+        
+        // 🔥 调试日志：打印消息转换详情
+        log.debug("📤 消息转换 - ID: {}, 类型: {}, 图片URL: {}", 
+            message.getMessageId(), 
+            message.getMessageType(), 
+            message.getImageUrl() != null ? "有" : "无");
+        
         return dto;
     }
     

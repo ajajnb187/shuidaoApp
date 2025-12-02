@@ -69,6 +69,34 @@ export struct Profile {
     }
   }
 
+  /**
+   * 🔥 将MinIO头像URL转换为后端代理URL
+   * 解决HarmonyOS模拟器无法直接访问MinIO签名URL的问题
+   * 
+   * MinIO URL格式: http://localhost:9000/user-avatars/xxx.jpg?签名参数
+   * 代理URL格式: http://10.0.2.2:8084/api/user/avatar-proxy/xxx.jpg
+   */
+  private convertAvatarToProxyUrl(minioUrl: string | undefined): string | undefined {
+    if (!minioUrl) return undefined;
+    
+    try {
+      // 匹配 MinIO URL 中的对象名（user-avatars bucket）
+      const match = minioUrl.match(/user-avatars\/([^?]+)/);
+      if (match && match[1]) {
+        const objectName = match[1];
+        // 使用后端代理接口
+        const proxyUrl = `http://10.0.2.2:8084/api/user/avatar-proxy/${objectName}`;
+        console.info('[Profile] 🔄 头像URL转换 - 原始:', minioUrl);
+        console.info('[Profile] 🔄 头像URL转换 - 代理:', proxyUrl);
+        return proxyUrl;
+      }
+    } catch (e) {
+      console.error('[Profile] ❌ 头像URL转换失败:', e);
+    }
+    
+    return minioUrl; // 转换失败，返回原URL
+  }
+
   // 退出登录
   private async logout() {
     try {
@@ -131,6 +159,16 @@ export struct Profile {
     });
   }
 
+  // 跳转到我的帖子
+  private goToMyPosts() {
+    console.info('[Profile] 跳转到我的帖子页面');
+    router.pushUrl({
+      url: 'pages/profile/MyPosts'
+    }).catch((error: Error) => {
+      console.error('[Profile] 跳转失败:', error);
+    });
+  }
+
   // 跳转到检测历史
   private goToDetectionHistory() {
     console.info('[Profile] 跳转到检测历史页面');
@@ -169,7 +207,7 @@ export struct Profile {
           // 头像和基本信息
           Row({ space: 16 }) {
             // 用户头像
-            Image(this.currentUser?.avatar || ImageUtils.getDefaultAvatar(this.currentUser?.username || ''))
+            Image(this.convertAvatarToProxyUrl(this.currentUser?.avatar) || ImageUtils.getDefaultAvatar(this.currentUser?.username || ''))
               .width(80)
               .height(80)
               .borderRadius(40)
@@ -314,6 +352,33 @@ export struct Profile {
           .enabled(true)
           .onClick(() => {
             this.goToFavorites();
+          })
+
+          Divider()
+            .color(Colors.DIVIDER)
+
+          // 我的帖子
+          Row({ space: 12 }) {
+            Text('📝')
+              .fontSize(FontSizes.LARGE)
+
+            Text('我的帖子')
+              .fontSize(FontSizes.MEDIUM)
+              .fontColor(Colors.TEXT_PRIMARY)
+              .layoutWeight(1)
+
+            Text('>')
+              .fontSize(FontSizes.MEDIUM)
+              .fontColor(Colors.TEXT_DISABLED)
+          }
+          .width('100%')
+          .height(56)
+          .padding({ left: Spacing.MEDIUM, right: Spacing.MEDIUM })
+          .backgroundColor(Colors.SURFACE)
+          .clickEffect({ level: ClickEffectLevel.LIGHT })
+          .enabled(true)
+          .onClick(() => {
+            this.goToMyPosts();
           })
 
           Divider()

@@ -20,6 +20,7 @@ export class Colors {
   static readonly BACKGROUND = '#FAFAFA';       // 背景色
   static readonly SURFACE = '#FFFFFF';          // 表面色
   static readonly DIVIDER = '#E0E0E0';          // 分割线
+  static readonly BORDER = '#E0E0E0';           // 边框色
 }
 
 // 字体大小常量

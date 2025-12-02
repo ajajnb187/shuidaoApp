@@ -30,6 +30,11 @@ public class ChatMessageDTO {
     private String content;
     
     /**
+     * 图片URL（检测图片的URL）
+     */
+    private String imageUrl;
+    
+    /**
      * 创建时间
      */
     private LocalDateTime createdAt;

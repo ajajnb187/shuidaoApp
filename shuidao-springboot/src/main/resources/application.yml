@@ -64,6 +64,7 @@ spring:
     secret-key: minioadmin               # 密钥
     bucket-name: rag-documents           # RAG文档存储桶名称
     detection-bucket: rice-disease-images  # 病虫害图片存储桶名称
+    avatar-bucket: user-avatars          # 用户头像存储桶名称
     
   # Knife4j API文档配置
   knife4j:
@@ -179,6 +180,19 @@ mybatis-plus:
     map-underscore-to-camel-case: true  # 下划线转驼峰（适配 MySQL 字段名）
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl  # 输出SQL日志到控制台
 
+# 华为账号OAuth配置
+huawei:
+  account:
+    # ⚠️ 必须配置：从 AppGallery Connect 获取
+    client-id: 1824820108447475520       # 替换为你的 Client ID
+    client-secret: D7EFD0088ED5EC134AC2B30AE8580280E0E7C6B14BACAC117F4406C536D9D97C  # 替换为你的 Client Secret
+    # OAuth接口地址（默认值，通常不需要修改）
+    token-url: https://oauth-login.cloud.huawei.com/oauth2/v3/token
+    user-info-url: https://account.cloud.huawei.com/rest.php
+    redirect-uri: ""  # HarmonyOS App 不需要配置
+    # 是否启用授权码验证（开发环境可设为false，生产环境必须为true）
+    enable-auth-code-verification: false  # ⚠️ 生产环境改为 true
+
 # 5. SaToken 配置
 sa-token:
   # token名称 (同时也是cookie名称和header名称)
@@ -203,5 +217,10 @@ sa-token:
   token-prefix:
   # JWT秘钥
   jwt-secret-key: abcdefghijklmnopqrstuvwxyz1234567890
+
+# 6. 高德地图API配置（GPS逆地理编码）
+amap:
+  api:
+    key: ec773e75c5e47292a50224ed21417cd9  # ⚠️ 请替换为你的高德地图API Key
 
 

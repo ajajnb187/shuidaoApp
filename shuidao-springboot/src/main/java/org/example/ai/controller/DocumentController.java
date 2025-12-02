@@ -82,7 +82,7 @@ public class DocumentController {
             
             if (!isValidFileType(file.getOriginalFilename())) {
                 return ResponseEntity.badRequest()
-                    .body(ApiResponse.error("不支持的文件类型，仅支持：.txt, .md, .doc, .docx"));
+                    .body(ApiResponse.error("不支持的文件类型，仅支持：.txt, .md, .doc, .docx, .pdf"));
             }
             
             String originalFilename = file.getOriginalFilename();
@@ -925,6 +925,7 @@ public class DocumentController {
         return lowerName.endsWith(".txt") || 
                lowerName.endsWith(".md") || 
                lowerName.endsWith(".doc") || 
-               lowerName.endsWith(".docx");
+               lowerName.endsWith(".docx") ||
+               lowerName.endsWith(".pdf");
     }
 }

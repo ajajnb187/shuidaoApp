@@ -152,10 +152,23 @@ const handleLogin = async () => {
     loading.value = true
     try {
       await userStore.login(loginForm)
-      ElMessage.success('登录成功！')
+      ElMessage.success('✅ 登录成功，欢迎回来！')
       router.push('/dashboard')
     } catch (error) {
-      ElMessage.error(error.message || '登录失败，请检查用户名和密码')
+      // 根据不同的错误类型显示不同的提示
+      const errorMsg = error.message || error.toString()
+      if (errorMsg.includes('权限不足') || errorMsg.includes('只有管理员')) {
+        ElMessage.error({
+          message: '❌ 权限不足：此账号无管理员权限，无法登录后台系统',
+          duration: 5000
+        })
+      } else if (errorMsg.includes('用户名或密码')) {
+        ElMessage.error('❌ 用户名或密码错误，请重新输入')
+      } else if (errorMsg.includes('禁用')) {
+        ElMessage.error('❌ 账户已被禁用，请联系管理员')
+      } else {
+        ElMessage.error(errorMsg || '登录失败，请检查网络连接')
+      }
     } finally {
       loading.value = false
     }

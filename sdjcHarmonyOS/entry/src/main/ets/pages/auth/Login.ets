@@ -1,7 +1,8 @@
 // 登录页面
 import router from '@ohos.router';
-import { UserManager, LoginRequest } from '../../models/UserModel';
+import { UserManager, LoginRequest, HuaweiAccountLoginRequest } from '../../models/UserModel';
 import { ApiService } from '../../services/ApiService';
+import { HuaweiAccountService } from '../../services/HuaweiAccountService';
 import { Colors, FontSizes, Spacing, Routes } from '../../constants/AppConstants';
 import { CustomButton, ButtonType, ButtonSize } from '../../components/common/CustomButton';
 import { CustomInput } from '../../components/common/CustomInput';
@@ -20,9 +21,11 @@ struct Login {
   @State toastType: ToastType = ToastType.INFO;
   @State usernameError: string = '';
   @State passwordError: string = '';
+  @State isHuaweiLoginLoading: boolean = false;
 
   private apiService = ApiService.getInstance();
   private userManager = UserManager.getInstance();
+  private huaweiAccountService = HuaweiAccountService.getInstance();
 
   // 验证输入
   private validateInput(): boolean {
@@ -118,6 +121,73 @@ struct Login {
     });
   }
 
+  // 华为账号一键登录
+  private async handleHuaweiAccountLogin() {
+    console.info('[Login] 开始华为账号一键登录流程');
+    this.isHuaweiLoginLoading = true;
+
+    try {
+      // 调用华为账号登录服务
+      const authResult = await this.huaweiAccountService.login();
+      
+      if (!authResult.success) {
+        console.error('[Login] 华为账号授权失败:', authResult.errorMessage);
+        this.showToastMessage(authResult.errorMessage || '华为账号登录失败', ToastType.ERROR);
+        return;
+      }
+
+      if (!authResult.authorizationCode || !authResult.accountInfo) {
+        console.error('[Login] 华为账号授权数据不完整');
+        this.showToastMessage('获取华为账号信息失败', ToastType.ERROR);
+        return;
+      }
+
+      console.info('[Login] 华为账号授权成功，准备调用后端登录接口');
+      
+      // 构建华为账号登录请求
+      const loginRequest: HuaweiAccountLoginRequest = {
+        authorizationCode: authResult.authorizationCode,
+        idToken: authResult.idToken,
+        openId: authResult.accountInfo.openId,
+        unionId: authResult.accountInfo.unionId,
+        displayName: authResult.accountInfo.displayName,
+        avatarUrl: authResult.accountInfo.avatarUrl,
+        email: authResult.accountInfo.email
+      };
+
+      // 调用后端华为账号登录接口
+      console.info('[Login] 发起后端华为账号登录请求');
+      const response = await this.apiService.huaweiAccountLogin(loginRequest);
+      
+      if (response.success && response.data) {
+        console.info('[Login] 华为账号登录成功，用户:', response.data.user.username);
+        
+        // 验证登录状态是否正确保存
+        const isLoggedIn = this.userManager.isUserLoggedIn();
+        console.info('[Login] 验证华为账号登录状态保存结果:', isLoggedIn);
+        
+        this.showToastMessage('华为账号登录成功', ToastType.SUCCESS);
+        
+        // 延迟跳转到主页面
+        setTimeout(() => {
+          console.info('[Login] 准备跳转到主页面');
+          router.pushUrl({
+            url: 'pages/MainTabs'
+          });
+        }, 1500);
+      } else {
+        console.warn('[Login] 后端华为账号登录失败:', response.message);
+        this.showToastMessage(response.message || '华为账号登录失败', ToastType.ERROR);
+      }
+    } catch (error) {
+      console.error('[Login] 华为账号登录异常:', error);
+      this.showToastMessage('华为账号登录异常，请重试', ToastType.ERROR);
+    } finally {
+      this.isHuaweiLoginLoading = false;
+      console.info('[Login] 华为账号登录流程结束');
+    }
+  }
+
   build() {
     Stack() {
       Column() {
@@ -185,6 +255,39 @@ struct Login {
               loading: this.isLoading,
               onButtonClick: () => {
                 this.handleLogin();
+              }
+            })
+
+            // 分隔线
+            Row() {
+              Divider()
+                .width('40%')
+                .height(1)
+                .color(Colors.BORDER)
+              
+              Text('或')
+                .fontSize(FontSizes.SMALL)
+                .fontColor(Colors.TEXT_SECONDARY)
+                .margin({ left: 12, right: 12 })
+              
+              Divider()
+                .width('40%')
+                .height(1)
+                .color(Colors.BORDER)
+            }
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 20, bottom: 16 })
+
+            // 华为账号一键登录按钮
+            CustomButton({
+              text: '华为账号一键登录',
+              type: ButtonType.OUTLINE,
+              buttonSize: ButtonSize.LARGE,
+              fullWidth: true,
+              loading: this.isHuaweiLoginLoading,
+              onButtonClick: () => {
+                this.handleHuaweiAccountLogin();
               }
             })
 

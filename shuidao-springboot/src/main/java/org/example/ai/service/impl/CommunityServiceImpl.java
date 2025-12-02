@@ -12,11 +12,14 @@ import org.example.ai.dto.*;
 import org.example.ai.entity.*;
 import org.example.ai.mapper.*;
 import org.example.ai.service.CommunityService;
+import org.example.ai.service.GeocodingService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import cn.dev33.satoken.stp.StpUtil;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -40,13 +43,16 @@ public class CommunityServiceImpl implements CommunityService {
     private final CommunityCommentLikeMapper commentLikeMapper;
     private final ObjectMapper objectMapper;
     private final RedisTemplate<String, Object> redisTemplate;
+    
+    @Autowired
+    private GeocodingService geocodingService;
 
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'");
+    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     @Override
-    public CommunityPostPageResult getPostsPage(Long userId, String type, String keyword, String orderBy, int page, int size) {
+    public CommunityPostPageResult getPostsPage(Long userId, String type, String keyword, String location, String orderBy, int page, int size) {
         Page<CommunityPost> pageObj = new Page<>(page, size);
-        Page<CommunityPost> result = postMapper.selectPageWithUserInfo(pageObj, userId, type, keyword, orderBy);
+        Page<CommunityPost> result = postMapper.selectPageWithUserInfo(pageObj, userId, type, keyword, location, orderBy);
         
         List<CommunityPostInfo> posts = result.getRecords().stream()
                 .map(this::convertToPostInfo)
@@ -70,17 +76,21 @@ public class CommunityServiceImpl implements CommunityService {
         // 初始化用户统计
         statsMapper.initUserStats(userId);
         
+        // 处理定位信息（前端GPS优先，后端IP备选）
+        String finalLocation = determineLocation(request.getLocation());
+        
         CommunityPost post = new CommunityPost()
                 .setUserId(userId)
                 .setType(request.getType())
                 .setTitle(request.getTitle())
                 .setContent(request.getContent())
-                .setLocation(request.getLocation())
+                .setLocation(finalLocation)
                 .setLikesCount(0)
                 .setCommentsCount(0)
                 .setViewsCount(0)
                 .setStatus(1)
-                .setIsFeatured(0);
+                .setIsFeatured(0)
+                .setCreateTime(java.time.LocalDateTime.now());  // 🔥 设置创建时间
 
         // 处理图片列表
         if (request.getImages() != null && !request.getImages().isEmpty()) {
@@ -108,6 +118,43 @@ public class CommunityServiceImpl implements CommunityService {
         statsMapper.updatePostsCount(userId, 1);
         
         return getPostById(post.getId(), userId);
+    }
+    
+    /**
+     * 确定最终位置信息（前端GPS优先，后端IP备选）
+     */
+    private String determineLocation(String frontendLocation) {
+        log.info("📍 [定位] 开始处理定位信息...");
+        
+        // 1. 优先使用前端传来的定位
+        if (frontendLocation != null && !frontendLocation.trim().isEmpty()) {
+            log.info("✅ [定位] 使用前端GPS定位: {}", frontendLocation);
+            return frontendLocation.trim();
+        }
+        
+        // 2. 前端未提供定位，使用后端IP定位备选方案
+        log.info("⚠️ [定位] 前端未提供定位，尝试后端IP定位...");
+        
+        try {
+            String ipLocation = geocodingService.getLocationByIP();
+            if (ipLocation != null && !"未知位置".equals(ipLocation)) {
+                log.info("✅ [定位] 后端IP定位成功: {}", ipLocation);
+                return ipLocation;
+            } else {
+                log.warn("⚠️ [定位] 后端IP定位失败");
+            }
+        } catch (Exception e) {
+            log.error("❌ [定位] 后端IP定位异常: {}", e.getMessage(), e);
+        }
+        
+        // 3. 所有定位方式都失败，返回空
+        log.warn("❌ [定位] 所有定位方式都失败，不设置位置信息");
+        return null;
+    }
+
+    @Override
+    public String determineUserLocation(String gpsLocation) {
+        return determineLocation(gpsLocation);
     }
 
     @Override
@@ -167,9 +214,19 @@ public class CommunityServiceImpl implements CommunityService {
         if (post == null) {
             throw new RuntimeException("帖子不存在");
         }
-        if (!post.getUserId().equals(userId)) {
+        
+        // 检查权限：管理员或帖子作者可以删除
+        boolean isAdmin = isUserAdmin();
+        boolean isOwner = post.getUserId().equals(userId);
+        
+        if (!isAdmin && !isOwner) {
+            log.warn("无权限删除帖子 - 用户ID: {}, 帖子ID: {}, 帖子作者ID: {}, 是否管理员: {}", 
+                    userId, postId, post.getUserId(), isAdmin);
             throw new RuntimeException("无权限删除此帖子");
         }
+        
+        log.info("删除帖子 - 用户ID: {}, 帖子ID: {}, 是否管理员: {}, 是否作者: {}", 
+                userId, postId, isAdmin, isOwner);
 
         // 软删除
         UpdateWrapper<CommunityPost> wrapper = new UpdateWrapper<>();
@@ -396,6 +453,10 @@ public class CommunityServiceImpl implements CommunityService {
         info.setIsFeatured(post.getIsFeatured() != null && post.getIsFeatured() == 1);
         info.setVisible(post.getStatus() != null && post.getStatus() == 1);
         
+        // 🔥 添加日志验证评论数统计
+        log.info("📊 帖子ID={}, 标题={}, 评论数={}, 点赞数={}, 浏览量={}", 
+            post.getId(), post.getTitle(), post.getCommentsCount(), post.getLikesCount(), post.getViewsCount());
+        
         // 处理图片列表
         info.setImages(parseImagesFromJson(post.getImages()));
         
@@ -541,7 +602,8 @@ public class CommunityServiceImpl implements CommunityService {
                 .setParentId(request.getParentId())
                 .setContent(request.getContent())
                 .setLikesCount(0)
-                .setStatus(1);
+                .setStatus(1)
+                .setCreateTime(java.time.LocalDateTime.now());  // 🔥 设置创建时间
         
         commentMapper.insert(comment);
         
@@ -551,14 +613,24 @@ public class CommunityServiceImpl implements CommunityService {
         // 清除该帖子的评论缓存
         evictPostCommentsCache(request.getPostId());
         
+        // 🔥 必须重新查询才能获取用户信息（通过JOIN）
+        log.info("🔍 重新查询postId={}, 刚创建的评论ID={}", request.getPostId(), comment.getId());
+        
         // 查询刚创建的评论（包含用户信息）
         List<CommunityComment> comments = commentMapper.selectByPostIdWithUserInfo(request.getPostId(), userId);
+        log.info("📦 查询到评论数量: {}", comments.size());
+        
         for (CommunityComment c : comments) {
+            log.info("  评论: id={}, authorName={}, createTime={}", c.getId(), c.getAuthorName(), c.getCreateTime());
             if (c.getId().equals(comment.getId())) {
+                log.info("✅ 找到刚创建的评论，包含用户信息");
                 return convertToCommentInfo(c);
             }
         }
         
+        // 如果还是没找到，返回基本信息（虽然authorName会是null）
+        log.error("❌ 无法找到刚创建的评论ID={}, authorName will be null!", comment.getId());
+        log.error("❌ 可能原因: 1. 用户表没有数据 2. user_id不匹配 3. 事务问题");
         return convertToCommentInfo(comment);
     }
 
@@ -641,6 +713,10 @@ public class CommunityServiceImpl implements CommunityService {
         // 格式化时间
         if (comment.getCreateTime() != null) {
             info.setCreateTime(comment.getCreateTime().format(DATE_TIME_FORMATTER));
+        } else {
+            // 🔥 如果createTime为空，使用当前时间
+            log.warn("⚠️ 评论ID={} 的createTime为null，使用当前时间", comment.getId());
+            info.setCreateTime(java.time.LocalDateTime.now().format(DATE_TIME_FORMATTER));
         }
         
         return info;
@@ -845,5 +921,22 @@ public class CommunityServiceImpl implements CommunityService {
         return result;
     }
 
+    /**
+     * 检查当前用户是否是管理员
+     * @return true-管理员, false-普通用户
+     */
+    private boolean isUserAdmin() {
+        try {
+            // 从SaToken的Session中获取角色信息
+            Object roleObj = StpUtil.getSession().get("role");
+            String role = roleObj != null ? roleObj.toString() : "";
+            boolean isAdmin = "ADMIN".equals(role);
+            log.debug("用户角色检查 - 角色: {}, 是否管理员: {}", role, isAdmin);
+            return isAdmin;
+        } catch (Exception e) {
+            log.debug("获取用户角色失败，视为非管理员: {}", e.getMessage());
+            return false;
+        }
+    }
 }
 
